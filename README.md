@@ -13,6 +13,9 @@ they run on This device or an SSH host.
   - Edit (`edit`, people, Editor): see its settings and its VM's state, change the settings, stop the VM, reset its
     system disk. Making a sandbox, changing its settings and resetting it also need Use of This device at the place
     (the machine rule): its folders are This device's and the VM runs there.
+  - Inspect (`inspect`, agents, Viewer): its settings and its VM's state.
+  - Manage (`manage`, agents, Admin): what Edit gives people; changing the settings and resetting also need Work on
+    This device at the place (the machine rule, as Use for people). Agents make one at Admin, with Work on This device.
 - **The VM** runs on This device, controlled from Pi's server process, one per sandbox. pi-env's daemon runs in it,
   linked in read-only at `/opt/pi-roam`, so the sandbox is a machine as an SSH host is: commands, files, kept
   terminals, file search, and HTTP requests from the guest (`pi-env http`, with a pi-env that has it).
@@ -93,12 +96,23 @@ not in it (install them in the sandbox: rustup's and Go's hosts are allowed by d
 
 ## For agents
 
-No tools of its own: a sandbox is a machine, so with Work on it your coding tools and terminals run in it, as root in
-an Alpine Linux guest, `~` being `/root`. Find sandboxes with `pi__things__workspace__things({ kind:
-"badlogic__gondolin__sandbox" })` (or every machine with `"pi__environments__machine"`) and move with
-`pi__sessions__session__configure({ location: { machine, folder } })`. Only the folders the sandbox links in are This
-device's; the network reaches only its allowed hosts, over HTTP(S). A secret is an environment variable holding a
-placeholder: use it as the value (`curl -H "Authorization: Bearer $GITHUB_TOKEN" …`), and it works for its hosts.
+A sandbox is a machine, so with Work on it your coding tools and terminals run in it, as root in an Alpine Linux
+guest, `~` being `/root`. Find sandboxes with `pi__things__workspace__things({ kind: "badlogic__gondolin__sandbox" })`
+(or every machine with `"pi__environments__machine"`) and move with `pi__sessions__session__configure({ location: {
+machine, folder } })`. Only the folders the sandbox links in are This device's; the network reaches only its allowed
+hosts, over HTTP(S). A secret is an environment variable holding a placeholder: use it as the value (`curl -H
+"Authorization: Bearer $GITHUB_TOKEN" …`), and it works for its hosts.
+
+The kind's tools (code mode, `api("badlogic__gondolin__sandbox")`), with the agents' two ticks:
+
+- `config` (Inspect: agents, Viewer, so every session that may work there): its settings (folders, secrets' names and
+  hosts, never their values, allowed hosts, size, idle minutes), its VM's state and last problem, and whether you may
+  manage it.
+- `configure`, `make`, `start`, `stop`, `restart`, `reset`, `try-it` (Manage: agents, Admin, so an elevation).
+  `configure`, `make` and `reset` also need Work on This device where you are, checked on the server as Use is for
+  people: a project that hides This device keeps its agents from linking in This device's folders. `configure` takes
+  each field only when given (`mounts` and `allowedHosts` replace their lists); `secrets` lists those to keep, with
+  their hosts. Agents never hand Pi a secret's value: a person adds one in Settings.
 
 ```ts
 const boxes = await tools.pi__things__workspace__things({ kind: "badlogic__gondolin__sandbox" });

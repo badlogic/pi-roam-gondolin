@@ -6,6 +6,8 @@ export const messages = gondolinPlugin.messages({
 	en: {
 		kindTitle: "Gondolin sandbox",
 		tickEdit: "Edit",
+		tickInspect: "Inspect",
+		tickManage: "Manage",
 		where: "The sandbox is a Linux VM on this Pi's own machine (This device): the folders below are that machine's, and only they exist in the sandbox.",
 		folders: "Folders",
 		foldersHint: "Folders of This device to link in. Nothing else of This device is visible in the sandbox.",
@@ -72,6 +74,7 @@ export const messages = gondolinPlugin.messages({
 		resetHint: "Stops the sandbox and makes its system disk anew from the image: installed packages and /root go.",
 		lastProblem: "Last problem",
 		noUse: "Setting up a sandbox needs Use of This device here: its folders are This device's.",
+		noWork: "Agents set up a sandbox only where they may work on This device: its folders are This device's.",
 		personOnly: "Only a person hands Pi a secret.",
 		notAgent: "Only a session's agents working on this sandbox reach it.",
 		guestReserved: (path: string) =>
@@ -97,6 +100,8 @@ export const messages = gondolinPlugin.messages({
 	de: {
 		kindTitle: "Gondolin-Sandbox",
 		tickEdit: "Bearbeiten",
+		tickInspect: "Einsehen",
+		tickManage: "Verwalten",
 		where: "Die Sandbox ist eine Linux-VM auf Pis eigenem Rechner (dieses Gerät): Die Ordner unten sind die dieses Rechners, und nur sie gibt es in der Sandbox.",
 		folders: "Ordner",
 		foldersHint:
@@ -167,6 +172,8 @@ export const messages = gondolinPlugin.messages({
 			"Stoppt die Sandbox und erstellt ihre Systemfestplatte neu aus dem Image: installierte Pakete und /root gehen verloren.",
 		lastProblem: "Letztes Problem",
 		noUse: "Eine Sandbox einzurichten braucht hier Nutzen dieses Geräts: ihre Ordner gehören zu diesem Gerät.",
+		noWork:
+			"Agenten richten eine Sandbox nur ein, wo sie auf diesem Gerät arbeiten dürfen: ihre Ordner gehören zu diesem Gerät.",
 		personOnly: "Nur eine Person gibt Pi ein Geheimnis.",
 		notAgent: "Nur die Agenten einer Sitzung, die in dieser Sandbox arbeiten, erreichen sie.",
 		guestReserved: (path: string) =>

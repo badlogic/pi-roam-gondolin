@@ -5,6 +5,7 @@
 // Data only: every facet imports it.
 
 import {
+	admin,
 	arr,
 	bool,
 	editor,
@@ -19,6 +20,7 @@ import {
 	type Static,
 	str,
 	union,
+	viewer,
 } from "@earendil-works/pi-roam/v1";
 import { Machine } from "@earendil-works/pi-roam/v1/environments";
 import { messages } from "./messages.ts";
@@ -171,9 +173,9 @@ export const SandboxInput = obj({ settings: SettingsChange });
  * VM's state, `configure` (with Use of This device: the new settings; the VM restarts when they change what it runs),
  * `start` (now, rather than at the first use), `restart`, `stop` (the next use starts it again), `reset` (with Use of
  * This device: the VM stops and its system disk is made anew from the plugin's image as it is now) and `tryIt` (a
- * fixed command run in it: `TRY_IT`).
+ * fixed command run in it: `TRY_IT`). Version 1: people only.
  */
-export const Sandbox = gondolinPlugin.thing("sandbox", {
+const SandboxV1 = gondolinPlugin.thing("sandbox", {
 	implements: Machine,
 	version: 1,
 	make: { atLeast: editor, for: "people" },
@@ -196,6 +198,26 @@ export const Sandbox = gondolinPlugin.thing("sandbox", {
 	},
 	input: SandboxInput,
 });
+
+/**
+ * A Gondolin sandbox, version 2: version 1's, and the agents' ticks. Inspect (agents, Viewer: any role, so every
+ * session working there): its settings and its VM's state. Manage (agents, Admin: an elevation): what Edit gives
+ * people; `configure` and `reset` also need Work on This device where the agents are (the machine rule, checked on the
+ * server, as Use is for people). Agents also make one at Admin of the place (with Work on This device there), never
+ * with a secret's value: values come from people.
+ */
+export const Sandbox = SandboxV1.evolve(
+	(e) =>
+		e.addTick("inspect", { label: messages.message("tickInspect"), gives: ["settings", "vm"] }).addTick("manage", {
+			label: messages.message("tickManage"),
+			gives: ["settings", "vm", "configure", "start", "restart", "stop", "reset", "tryIt"],
+		}),
+	{
+		for: { inspect: "agents", manage: "agents" },
+		atLeast: { inspect: viewer, manage: admin },
+		make: { atLeast: { people: editor, agents: admin } },
+	},
+);
 
 /** The command Try it runs in the VM: what the machine is, and the tools' versions. */
 export const TRY_IT = "uname -a; node -v; npm -v; python3 --version; git --version";

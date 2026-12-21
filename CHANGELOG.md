@@ -1,3 +1,12 @@
+## [Unreleased]
+
+### Added
+
+- The agents' tools (`badlogic__gondolin__sandbox`): `config` reads a sandbox's settings and VM state (Inspect, any
+  role); `configure`, `make`, `start`, `stop`, `restart`, `reset` and `try-it` set one up (Manage, Admin), changing
+  what it links in only with Work on This device where the agents are. They keep, re-host or drop secrets, never add
+  a value. The kind's version 2.
+
 ## [0.1.0]
 
 ### Added

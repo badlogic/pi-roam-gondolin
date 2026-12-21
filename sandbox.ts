@@ -129,8 +129,13 @@ async function keep(
 				tokens.push({ name: secret.name, token });
 				continue;
 			}
-			const person = caller.kind === "person" ? caller.person : "";
-			const value = await runtime.take({ person, handle: secret.value.handle }, ctx);
+			// A secret's value comes from a person only: agents keep or drop the ones there.
+			if (caller.kind !== "person") {
+				throw invalid("args", `gondolin: only a person hands Pi ${secret.name}'s value`, {
+					message: messages.message("personOnly"),
+				});
+			}
+			const value = await runtime.take({ person: caller.person, handle: secret.value.handle }, ctx);
 			if (value === null) {
 				throw invalid("args", `gondolin: ${secret.name}'s value is no longer staged`, {
 					message: messages.message("secretStale", secret.name),
@@ -164,15 +169,20 @@ function callerOf(by: { readonly kind: string; readonly person?: unknown; readon
 }
 
 /**
- * Refuses `caller` unless the machine rule lets it use This device in `workspace` (a person needs Use there; server
- * code always may): a sandbox links This device's folders and runs there.
+ * Refuses `caller` unless the machine rule lets it use This device in `workspace` (a person needs Use there, a
+ * session's agents Work; server code always may): a sandbox links This device's folders and runs there.
  */
 async function usesThisDevice(caller: Caller, workspace: WorkspaceId, ctx: Ctx<PiRoamPrincipal>): Promise<void> {
 	if (caller.kind === "server") return;
 	const device = (await ctx.get(OneThing, { kind: ThisDevice.name })).thing.value;
 	const answer =
 		device === "" ? undefined : await machineAnswer(await ctx.get(Things, {}), workspace, device, caller, ctx);
-	if (caller.kind === "person" && machineAvailable(caller, answer)) return;
+	if (machineAvailable(caller, answer)) return;
+	if (caller.kind === "agent") {
+		throw forbidden("gondolin: agents set up a sandbox only where they may work on This device", {
+			message: messages.message("noWork"),
+		});
+	}
 	throw forbidden("gondolin: setting up a sandbox needs Use of This device here", {
 		message: messages.message("noUse"),
 	});
