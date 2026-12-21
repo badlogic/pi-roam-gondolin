@@ -1,98 +1,105 @@
 # Gondolin sandboxes
 
-Gondolin sandboxes as machines: a session's agents work inside a Linux micro-VM
-([Gondolin](https://github.com/earendil-works/gondolin), Earendil's sandbox) on this Pi's own machine (This device),
-with only the folders, secrets and network hosts you allow. Their coding tools, terminals and Files run in the VM as
-they run on This device or an SSH host.
+A Pi Roam plugin: a **Gondolin sandbox** is a machine whose agents work inside a Linux micro-VM
+([Gondolin](https://github.com/earendil-works/gondolin), Earendil's local sandbox) on the machine your Pi runs on
+(This device). The VM sees only the folders you link in, reaches only the hosts you allow, and gets your secrets only
+as placeholders. A session's coding tools, terminals and Files work in it as they do on This device or an SSH host.
 
-## What it adds
+## Install
 
-- **Gondolin sandbox** (kind `badlogic.gondolin.sandbox`, a machine: `pi.environments.machine`; configuration). It
-  lives at a place and applies there and below, like an SSH host. Its ticks are the machines' (See, Use, Work here)
-  and its own:
-  - Edit (`edit`, people, Editor): see its settings and its VM's state, change the settings, stop the VM, reset its
-    system disk. Making a sandbox, changing its settings and resetting it also need Use of This device at the place
-    (the machine rule): its folders are This device's and the VM runs there.
-  - Inspect (`inspect`, agents, Admin): its settings and its VM's state.
-  - Manage (`manage`, agents, Admin): what Edit gives people; changing the settings and resetting also need Work on
-    This device at the place (the machine rule, as Use for people). Agents make one at Admin, with Work on This device.
-- **The VM** runs on This device, controlled from Pi's server process, one per sandbox. pi-env's daemon runs in it,
-  linked in read-only at `/opt/pi-roam`, so the sandbox is a machine as an SSH host is: commands, files, kept
-  terminals, file search, and HTTP requests from the guest (`pi-env http`, with a pi-env that has it).
+Pi Roam isn't on npm yet. Into a running Pi: **Add plugin** on the Plugins page with this repository's address
+(`https://github.com/badlogic/pi-roam-gondolin`), or from a terminal on the Pi's machine:
 
-## Making one
+```sh
+pi-roam plugin install https://github.com/badlogic/pi-roam-gondolin
+```
 
-New in a place's Settings, "Gondolin sandbox" under "Machines". The form, top to bottom (Settings shows the same):
+Pi Roam installs its dependencies (`npm install --omit=dev`): Gondolin (`@earendil-works/gondolin` 0.15.0, with its
+platform packages: the daemon `gondolind` and, on Linux x86_64 and Apple silicon, the krun runner) and pi-env's
+published daemons (`@earendil-works/pi-env` 1.10.0, for the static Linux daemon that runs in the guest). Gondolin is
+loaded as it is installed (`chord.external`), not bundled. See "Requirements" for what the machine needs.
 
-1. **Where it runs**, said once: a Linux VM on this Pi's own machine; the folders are that machine's.
+## Setting one up
+
+1. **Settings → + New → Gondolin sandbox** (under "Machines"), at the place it should apply to (Global for every
+   project). You need Use of This device there: the sandbox links This device's folders and runs there.
 2. **Folders**: Add folder, then the folder on This device (`/home/me/code/app`), the folder in the sandbox (it
-   follows the host folder's name, `/workspace/app`, until you edit it), and Read only or Read and write (read only
-   by default). Nothing else of This device is visible in the sandbox.
+   follows the host folder's name, `/workspace/app`, until you edit it), and **Read only** (the default) or **Read and
+   write**. Nothing else of This device exists in the sandbox.
 3. **Secrets**: Add secret, then the environment variable's name (`GITHUB_TOKEN`), the hosts it is sent to
-   (`api.github.com github.com`), and its value. The value goes to Pi when you leave its field and into Pi's vault
-   when you make or save; it is never shown again, not on a page, not to an agent, not in a log. The agent sees only
-   a placeholder in the variable; Gondolin puts the real value into its HTTPS requests to the secret's hosts on the
-   way out (headers, including Basic auth), and every other host gets the placeholder.
-4. **Network**: the allowed hosts, one per line, prefilled with the defaults below; trim or extend them, or Use the
-   default hosts again. Empty: no network at all.
-5. **Size**: memory (2048 MiB), processors (2), system disk (8 GiB), stop after idle minutes (15; 0 keeps it running
-   while Pi runs).
+   (`api.github.com github.com`) and its value. The value goes to Pi when you leave its field and into Pi's vault when
+   you make or save; it is never shown again: not on a page, not to an agent, not in a log. In the sandbox the
+   variable holds only a placeholder; Gondolin puts the real value into the HTTPS requests to the secret's hosts on
+   the way out (headers, Basic auth included), and every other host gets the placeholder.
+4. **Network**: the allowed hosts, one per line, prefilled with the defaults below; trim or extend them, or **Use the
+   default hosts** again. Empty: no network at all. Only HTTP and HTTPS leave the VM (each request's host is checked,
+   internal addresses are blocked, TLS is intercepted with Gondolin's CA, which the guest trusts), so git works over
+   HTTPS, not SSH.
+5. **Size**: memory (2048 MiB), processors (2), system disk (8 GiB), and stop after idle minutes (15; 0 keeps it
+   running while Pi runs).
+6. **Start** in its Settings (or just use it: the first use starts it). The state says what happens: Downloading the
+   sandbox image (the first time on a machine, a minute or two), Starting the VM, Running. A failure says what to do,
+   with its own words under Details.
+7. **Try it** runs `uname -a; node -v; npm -v; python3 --version; git --version` in the VM and shows the output.
+8. **Use it in a session**: under **Where it works** when you start a session (or **Change location…** in one), pick
+   the sandbox among the machines, then a folder in it (`/workspace/app`, `/root`).
+
+Settings also has **Restart**, **Stop now** and **Reset system disk** (a new system disk from the image: what was
+installed in it goes). Changing what the VM runs (folders, secrets, network, size) restarts it at its next use.
 
 Default hosts: `registry.npmjs.org`, `registry.yarnpkg.com`, `repo.yarnpkg.com`, `nodejs.org`, `jsr.io`,
 `deno.land`, `pypi.org`, `files.pythonhosted.org`, `dl-cdn.alpinelinux.org`, `crates.io`, `index.crates.io`,
 `static.crates.io`, `static.rust-lang.org`, `sh.rustup.rs`, `proxy.golang.org`, `sum.golang.org`, `github.com`,
 `api.github.com`, `codeload.github.com`, `objects.githubusercontent.com`, `raw.githubusercontent.com`,
-`release-assets.githubusercontent.com`, `gist.githubusercontent.com`, `gitlab.com`. Only HTTP and HTTPS leave the
-VM: Gondolin checks each request's host (and blocks internal addresses), intercepting TLS with its own CA, which the
-guest trusts. SSH to GitHub doesn't work; use HTTPS remotes.
+`release-assets.githubusercontent.com`, `gist.githubusercontent.com`, `gitlab.com`.
 
 Refused: guest folders `/`, `/proc`, `/sys`, `/dev`, `/run`, `/data`, `/etc/gondolin`, `/opt/pi-roam`, `/tmp`,
-`/var/tmp`, `/var/cache`, `/var/log` (and below); a host folder that is missing, or is or holds Pi's own data; a
-folder in the sandbox twice; a secret named like the guest's own variables (`HOME`, `PATH`, …, `GONDOLIN_*`) or
-twice. Host folders are checked again at each VM start.
-
-## Starting it and trying it
-
-Settings shows the VM's state in words: Stopped, Downloading or Building the sandbox image (the first time on a
-machine), Starting the VM, Running; a failure in plain words with what to do, its own words under Details. Start
-starts it now (else the first use does), Restart and Stop now stop it, Try it runs `uname -a; node -v; npm -v; python3
---version; git --version` in it and shows the output. Once it runs, Settings says how to use it: under Where it works
-(or Change location… in a session), pick the sandbox among the machines, then a folder in it.
-
-## The image
-
-One image, the plugin's own: Gondolin's Alpine Linux 3.23 build with bash, coreutils and the usual command line
-(findutils, grep, sed, gawk, diff, patch, file, tree, less, procps, psmisc, util-linux, vim), git with LFS, the GitHub
-CLI (`gh`), curl, wget, OpenSSH's client, rsync, ripgrep, fd, jq, yq, sqlite, zip and unzip, tar, gzip, xz, zstd,
-bzip2, build tools (gcc, g++, make, cmake, pkgconf, the kernel headers), Node.js 24 (the current LTS) with npm, and
-Python 3.12 with pip, venv, virtualenv, its headers and uv. About 750 MB in a 1 GB root file system; Rust and Go are
-not in it (install them in the sandbox: rustup's and Go's hosts are allowed by default).
-
-- **Kept** in Gondolin's image store (`~/.cache/gondolin/images`) as `pi-roam-sandbox:0.1.0`, once per machine.
-- **Got** at the first start of a sandbox (its state says "Getting the sandbox image (once)"): downloaded from the
-  pinned release for the machine's architecture, its size, SHA-256 and Gondolin build id checked before it is
-  imported (`IMAGE_RELEASES` in `image.ts`: x86_64 293 MB, aarch64 274 MB as `.tar.gz`). Until the releases are
-  published (`IMAGE_BASE_URL` empty), Linux builds it itself instead: about half a minute with Docker or Podman, or
-  natively with `lz4`, `cpio` and `e2fsprogs`. A Mac never builds it.
-- **Built** for both architectures by `npm run build:image` (Gondolin's builder; aarch64 builds on x86_64 too, in a
-  container): the release tarballs and the pins to paste. Builds are not byte-reproducible, so the pins name the very
-  tarballs uploaded.
-- A system disk stays on the image it was made from while that image is in the store; Reset makes it anew from the
-  current one.
+`/var/tmp`, `/var/cache`, `/var/log` and below them; a host folder that is missing, or is or holds Pi's own data; a
+folder in the sandbox twice; a secret named like the guest's own variables (`HOME`, `PATH`, …, `GONDOLIN_*`) or twice.
 
 ## Lifecycle
 
-- **Starts** at its first use: the first command, terminal or file a session's agent or a person reaches in it. The
-  first start of a sandbox makes its system disk (under a second once the image is there).
-- **Runs** while it is used: a command, a terminal attached, or a program running in it keeps it up; so does any
-  request within the idle minutes.
-- **Stops** when nothing has used it for its idle minutes, with Stop now, when its settings change what the VM runs
-  (folders, secrets, network, size; the next use starts it with the new ones), on Reset, when it is deleted, and when
-  the plugin stops (an Apply of this plugin, Pi's shutdown). A stop flushes the guest's disk first. Programs left in
-  kept terminals end with it; pi-env's connections reconnect by themselves at the next use.
-- **Keeps** its system disk (`/`, so `/root`, `/etc`, what `apk add` installed) across stops, in Pi's data folder
-  (`<data>/badlogic.gondolin/sandboxes/<sandbox>/disk.qcow2`). `/tmp`, `/var/tmp`, `/var/cache` and `/var/log` are in
-  memory and start empty. Deleting the sandbox removes its folder and its secrets.
+- **Starts** with Start, or at its first use (a command, a terminal or a file a session's agent or a person reaches
+  in it). A sandbox's first start makes its system disk from the image, in under a second.
+- **Runs** while it is used: a command, an attached terminal or a running program keeps it up, and so does any
+  request within its idle minutes.
+- **Stops** after its idle minutes unused, with Stop now, when a change of its settings needs a new VM, on Reset,
+  when it is deleted, and when the plugin stops (an Apply of it, Pi's shutdown). A stop flushes the guest's disk
+  first; programs in kept terminals end with it; the next use starts it again.
+- **Keeps** its system disk (`/`: `/root`, `/etc`, what `apk add` installed) across stops, in Pi's data folder
+  (`<data>/badlogic.gondolin/sandboxes/<sandbox>/disk.qcow2`). `/tmp`, `/var/tmp`, `/var/cache` and `/var/log` live
+  in memory. Deleting the sandbox removes its folder and its secrets.
+
+## The image
+
+One image, the plugin's own, so nobody picks one: Gondolin's Alpine Linux 3.23 build with
+
+- the shell and command line: bash, coreutils, findutils, grep, sed, gawk, diffutils, patch, file, tree, less,
+  procps, psmisc, util-linux, vim;
+- source control and network: git with LFS, the GitHub CLI (`gh`), curl, wget, ca-certificates, OpenSSH's client,
+  rsync;
+- search and data: ripgrep, fd, jq, yq, sqlite; archives: zip, unzip, tar, gzip, xz, zstd, bzip2;
+- building: gcc, g++, make, cmake, pkgconf, the kernel headers (`build-base`, `linux-headers`);
+- languages: Node.js 24 (the current LTS) with npm 11, Python 3.12 with pip, venv, virtualenv, its headers and uv.
+
+About 750 MB in a 1 GB root file system. Rust and Go are not in it: install them in the sandbox (rustup's and Go's
+hosts are allowed by default).
+
+- **Where it comes from**: release [v0.1.0](https://github.com/badlogic/pi-roam-gondolin/releases/tag/v0.1.0) of
+  this repository, one tarball per architecture (`pi-roam-sandbox-0.1.0-x86_64.tar.gz`, 293 MB;
+  `pi-roam-sandbox-0.1.0-aarch64.tar.gz`, 274 MB) and `SHA256SUMS`. A sandbox's first start on a machine downloads
+  the one for the machine's architecture, refuses it unless its size, SHA-256 and Gondolin build id are the ones
+  pinned in `image.ts` (`IMAGE_RELEASES`), and imports it.
+- **Where it is kept**: Gondolin's image store (`~/.cache/gondolin/images`) as `pi-roam-sandbox:0.1.0`, once per
+  machine. A system disk stays on the image it was made from while that image is in the store; Reset makes it anew
+  from the current one.
+- **How to rebuild it**: the packages and the Alpine release are `IMAGE_PACKAGES` and `imageConfig` in `image.ts`.
+  `npm run build:image -- <out folder> [x86_64] [aarch64]` builds each with Gondolin's builder (in Docker or Podman
+  where `lz4`, `cpio` and `e2fsprogs` are missing; aarch64 builds on x86_64 too, nothing of it runs), packs the
+  tarballs, imports the host's into the store and prints the pins. For a new image: raise `IMAGE_VERSION`, paste the
+  pins into `IMAGE_RELEASES`, set `IMAGE_BASE_URL` to the new release's download address, and upload the tarballs
+  there. Builds are not byte-reproducible: the pins name the very tarballs uploaded. Without `IMAGE_BASE_URL`, Linux
+  builds the image itself at the first start; a Mac never does (it would need e2fsprogs and a container).
 
 ## For agents
 
@@ -124,38 +131,53 @@ await tools.pi__sessions__session__configure({ location: { machine: box.thing, f
 
 ## Requirements: the VM backend, per system
 
-Chosen in `backend.ts`, never left to a guess:
+Chosen per system in `backend.ts`, never left to a guess, and checked before a start:
 
 | This device | Backend | Needs |
 | --- | --- | --- |
 | Linux x86_64 | krun on KVM | read and write access to `/dev/kvm` (the `kvm` group: `sudo usermod -aG kvm "$USER"`, then restart Pi); the runner comes with Gondolin's npm package |
-| macOS, Apple silicon | krun on Hypervisor.framework | nothing: the runner comes with Gondolin's npm package (`@earendil-works/gondolin-krun-runner-darwin-arm64`), signed with the hypervisor entitlement, which Gondolin checks before it boots |
+| macOS, Apple silicon | krun on Hypervisor.framework | nothing more: the runner comes with Gondolin's npm package (`@earendil-works/gondolin-krun-runner-darwin-arm64`), signed with the hypervisor entitlement, which Gondolin checks before it boots |
 | Linux arm64 | QEMU with KVM | `sudo apt install qemu-system-arm` and `/dev/kvm` (Gondolin publishes no krun runner for it) |
 | macOS, Intel | QEMU with HVF | `brew install qemu` |
 | Windows | none | Gondolin has no Windows host |
 
-Also: pi-env's daemon for Linux, statically linked (a released Pi Roam has it; with a Pi Roam run from a checkout,
-whose own daemon links glibc, the plugin takes the one in its `node_modules`), and the plugin's dependencies installed
-in its folder (`npm install --ignore-scripts`; Gondolin stays external, `chord.external`, with its platform packages:
-the daemon `gondolind` and the krun runner).
+The guest runs pi-env's daemon for Linux, statically linked (Alpine has no glibc), linked in read-only at
+`/opt/pi-roam`: Pi Roam's own where it is static (a release's), else the published one this plugin depends on.
+
+## Security notes
+
+- **krun and "no network"**: on Gondolin 0.15.0's krun runner, a VM started without a network device
+  (`netEnabled: false`) is *not* cut off: libkrun's transparent socket impersonation hands the guest the host's own
+  sockets, unmediated (a guest reached `http://1.1.1.1` that way). Gondolin's newer releases refuse such a VM. This
+  plugin never starts one: "no network" is an empty allow-list, which keeps the network device and refuses every
+  request (403).
+- Secrets never enter the guest: only placeholders do. Their values stay in Pi's vault and in the server's memory for
+  a VM's start.
+- A sandbox can't link in Pi's own data or state folders, or a folder holding them.
 
 ## Limits
 
-- HTTP requests sent from the sandbox as a machine (a machine's `fetch`: `mcp.json` servers named by URL there) need a
-  pi-env daemon with `pi-env http` (newer than pi-env 1.10.0's published one); until then they fail with "The pi-env
-  daemon cannot start pi-env http; update it". The agents' commands, files and terminals work.
-- Never `netEnabled: false`: on Gondolin 0.15.0's krun runner a VM without a network device gets libkrun's socket
-  impersonation, the host's sockets unmediated. "No network" is an empty allow-list instead.
+- **HTTP requests from the sandbox as a machine** (a machine's `fetch`: the `mcp.json` servers named by URL, when a
+  session works in the sandbox) fail with "The pi-env daemon cannot start pi-env http; update it": they need a pi-env
+  daemon with `pi-env http` (it reports its own path in `hello`), newer than the published 1.10.0 one the guest runs.
+  They work once Pi Roam ships a newer static pi-env. The agents' commands, files and terminals don't depend on it.
 - A crash of Pi's server stops its VMs at once (Gondolin's daemon exits with its controller): what the guest had not
   flushed may be lost; its journal keeps the disk consistent.
+- An Apply of this plugin restarts every running sandbox's VM.
 
 ## Develop
 
+Pi Roam isn't on npm yet, so `package.json` names it only as a peer: Pi Roam's own install of this plugin
+(`npm install --omit=dev`) needs nothing but npm. To check and test it, add Pi Roam from a local release of a Pi Roam
+checkout (Pi Roam's `docs/writing-plugins.md`, "Before Pi Roam is on npm", shows how to make one):
+
 ```sh
+npm run release:roam:local -- --out ~/pi-roam-release --skip-test   # in the Pi Roam checkout
 npm install --ignore-scripts
+npm run dev:pi-roam -- ~/pi-roam-release   # its tarballs, installed without saving (again after a plain npm install)
 npm run format
 npm run check
-npm test          # unit tests, and with /dev/kvm the VM and end-to-end tests (GONDOLIN_TESTS=0 skips those)
+npm test          # unit tests; with /dev/kvm also the VM and end-to-end tests (GONDOLIN_TESTS=0 skips those)
 npm run test:page
 npm run build:image -- <out folder> [x86_64] [aarch64]   # the image's release tarballs and their pins
 ```

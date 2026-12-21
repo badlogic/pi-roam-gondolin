@@ -9,6 +9,8 @@
 
 ## [0.1.0]
 
+First release. The image's tarballs are the assets of release v0.1.0.
+
 ### Added
 
 - Gondolin sandbox (`badlogic.gondolin.sandbox`): a machine that is a Gondolin micro-VM on This device. Its settings:

@@ -20,10 +20,11 @@ import type { BuildConfig } from "@earendil-works/gondolin";
 export const IMAGE_VERSION = "0.1.0";
 
 /**
- * Where the releases are downloaded from: `<base>/pi-roam-sandbox-<version>-<arch>.tar.gz`. Empty: not published
- * yet, so only a local build gives the image (Linux). To move to the plugin's GitHub releases.
+ * Where the releases are downloaded from: `<base>/pi-roam-sandbox-<version>-<arch>.tar.gz`, the assets of the
+ * plugin's GitHub release of the image's version (with `SHA256SUMS`). Empty: none, so only a local build gives the
+ * image (Linux).
  */
-export const IMAGE_BASE_URL = "";
+export const IMAGE_BASE_URL = "https://github.com/badlogic/pi-roam-gondolin/releases/download/v0.1.0/";
 
 /** A release of the image for one architecture: its tarball's size and SHA-256, and the build id inside. */
 export type ImageRelease = { readonly bytes: number; readonly sha256: string; readonly buildId: string };
