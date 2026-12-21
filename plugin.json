@@ -1,0 +1,8 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "badlogic.gondolin",
+	"version": "0.1.0",
+	"title": "Gondolin sandboxes",
+	"description": "Gondolin sandboxes as machines: sessions' agents work inside a local Linux micro-VM, with the folders and network hosts you allow.",
+	"icon": "memory"
+}

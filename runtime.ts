@@ -1,0 +1,262 @@
+// The server's sandboxes (`GondolinRuntime`): the VMs (`Sandboxes`) and the relay every channel into them opens
+// through, the server's own (its connector) and each worker's. A channel opens only while its holder may still use
+// the sandbox: an agent's Work is followed live, and the moment it goes its channels close, those still opening
+// included, and its next ones are refused. A VM starts with the sandbox's settings as kept when it starts, its folders
+// checked again then (a folder removed since makes the start fail with the person's words).
+
+import { realpath } from "node:fs/promises";
+import { join } from "node:path";
+import { pluginFile } from "@earendil-works/chord/plugins";
+import * as gondolin from "@earendil-works/gondolin";
+import {
+	bool,
+	type Context,
+	type Ctx,
+	type FacetHost,
+	isChordError,
+	lit,
+	type MessageData,
+	method,
+	obj,
+	type PiRoamPrincipal,
+	type Problem,
+	type Reference,
+	SessionId,
+	union,
+	until,
+	untilAborted,
+	WorkspaceId,
+	withAbortSignal,
+} from "@earendil-works/pi-roam/v1";
+import { givesTo, piEnvDaemons, ServerRuntime } from "@earendil-works/pi-roam/v1/server";
+import { machineAvailable } from "@earendil-works/pi-roam/v1/server/environments";
+import { Sandbox, SandboxId, SandboxSettings } from "./contract.ts";
+import { findDaemon, type GuestArch, stagedDaemon } from "./daemon.ts";
+import { messages } from "./messages.ts";
+import { Target } from "./own.ts";
+import { gondolinPlugin } from "./plugin.ts";
+import { type OpenChannel, Relay, type Ticketed } from "./relay.ts";
+import { Sandboxes, type StartSpec } from "./sandboxes.ts";
+import { checkedMounts, normalSettings } from "./settings.ts";
+import { GondolinStore } from "./store.ts";
+
+/** Who holds a sandbox's target: the server itself (its connector), or a session's agent working in a workspace. */
+const Holder = union([
+	obj({ kind: lit("server") }),
+	obj({ kind: lit("agent"), workspace: WorkspaceId, session: SessionId }),
+]);
+
+/** The server's sandboxes: a holder's target, and stopping, resetting and forgetting a sandbox. */
+export const GondolinRuntime = gondolinPlugin.local("runtime", {
+	version: 1,
+	params: {},
+	members: {
+		/** Sandbox `sandbox`'s target for `holder`. */
+		target: method(obj({ sandbox: SandboxId, holder: Holder }), Target),
+		/**
+		 * Sandbox settings checked beyond their schema (`settings.ts`), against This device's folders now: answered
+		 * normal; refused with the person's words.
+		 */
+		check: method(obj({ settings: SandboxSettings }), SandboxSettings),
+		/** Stops sandbox `sandbox`'s VM (its next use starts it again). */
+		stop: method(obj({ sandbox: SandboxId })),
+		/** Stops sandbox `sandbox`'s VM and removes its system disk. */
+		reset: method(obj({ sandbox: SandboxId })),
+		/** Forgets sandbox `sandbox` (it is gone): its tickets revoked, its VM stopped, its folder removed. */
+		forget: method(obj({ sandbox: SandboxId })),
+	},
+});
+
+/** Whether session `session`'s agents may work on sandbox `machine` in `workspace` now, live. */
+const SandboxHolder = gondolinPlugin.local("holder", {
+	version: 1,
+	params: { workspace: WorkspaceId, machine: SandboxId, session: SessionId },
+	members: { works: bool() },
+});
+
+/** Whether `answers` (a caller's, by thing) make `machine` a sandbox `caller` may work on. */
+export function works(
+	answers: ReturnType<typeof givesTo>["value"],
+	machine: string,
+	caller: Parameters<typeof machineAvailable>[0],
+): boolean {
+	// `machine` may be a caller's text: an inherited property of the answers object is no answer.
+	const answer = Object.hasOwn(answers, machine) ? answers[machine] : undefined;
+	return answer?.kind === Sandbox.name && machineAvailable(caller, answer);
+}
+
+/** A ticket's holder: what the relay keeps for it, and an agent's live Work. */
+type Ticket = Ticketed & { readonly work: Reference<typeof SandboxHolder> | undefined };
+
+/** Serves `GondolinRuntime` and `SandboxHolder` on `host`. */
+export function serveRuntime(host: FacetHost<PiRoamPrincipal>): void {
+	host.serve(SandboxHolder, ({ workspace, machine, session }, self) => {
+		const caller = { kind: "agent", session } as const;
+		const answers = givesTo(self, workspace, caller);
+		return { works: self.derive([answers], ([now]) => works(now, machine, caller)) };
+	});
+	host.serve(GondolinRuntime, (_params, self) => {
+		const runtime = self.registry(ServerRuntime);
+		const store = self.get(GondolinStore, {});
+		// The object's own context while it is live: what VM states are written and agents' Work is followed under.
+		const live = Promise.withResolvers<Ctx<PiRoamPrincipal>>();
+		const tickets = new Map<string, Ticket>();
+		// Each agent ticket's follow of its Work, ended when the ticket goes.
+		const stops = new Map<string, AbortController>();
+		const root = () => join(runtime.value.dataDir, gondolinPlugin.name);
+		const report = (sandbox: string, state: Parameters<typeof store.report>[0]["state"]) => {
+			void live.promise.then((ctx) => store.report({ sandbox: sandbox as SandboxId, state }, ctx)).catch(() => {});
+		};
+		const spec = async (sandbox: SandboxId): Promise<StartSpec> => {
+			const ctx = await live.promise;
+			const settings = await store.settings.get(sandbox, ctx);
+			if (settings === undefined) throw new Error(`gondolin: no sandbox ${sandbox}`);
+			return {
+				settings,
+				mounts: await checkedMounts(settings, await hidden()),
+				label: `pi-roam sandbox ${sandbox}`,
+			};
+		};
+		// Pi's own folders on This device (its data and state), placed: no sandbox links in one or what holds one.
+		const hidden = () => {
+			const { dataDir, stateDir } = runtime.value;
+			return Promise.all([dataDir, stateDir].map((folder) => realpath(folder).catch(() => folder)));
+		};
+		const sandboxes = self.open(
+			async () =>
+				new Sandboxes({
+					gondolin,
+					root: root(),
+					daemonFolder: () =>
+						stagedDaemon(
+							findDaemon(
+								{
+									pi: (arch) => piEnvDaemons().for({ platform: "linux", arch }),
+									pluginFolder: pluginFolder(),
+								},
+								guestArch(),
+							),
+							join(root(), "daemon"),
+						),
+					onState: report,
+					problemOf,
+				}),
+			(opened) => opened.close(),
+		);
+		const open: OpenChannel<Ticket> = async (ticket, token, events, signal) => {
+			if (ticket.work !== undefined && !ticket.work.works.value) throw new Error("not an agent working here");
+			const sandbox = ticket.sandbox as SandboxId;
+			return sandboxes.value.open(sandbox, () => spec(sandbox), token, events, signal);
+		};
+		const relay = self.open(
+			() => Relay.start(runtime.value.dataDir, open),
+			(opened) => opened.end(),
+		);
+		/** Follows agent ticket `ticket`'s Work: its channels close each time it goes. */
+		const follow = async (ticket: Ticket, work: Reference<typeof SandboxHolder>, context: Context) => {
+			try {
+				for (;;) {
+					await until(work.works, (now) => !now, context);
+					relay.value.close(ticket.key);
+					await until(work.works, (now) => now, context);
+				}
+			} catch {
+				// The ticket was revoked, or the object ended.
+			}
+		};
+		// The context lives while this call runs: held until the object ends.
+		self.onLive(async (ctx) => {
+			live.resolve(ctx);
+			await untilAborted(ctx);
+		});
+		const forgetTickets = (sandbox: string) => {
+			relay.value.revokeSandbox(sandbox);
+			for (const [key, ticket] of [...tickets]) {
+				if (ticket.sandbox !== sandbox) continue;
+				tickets.delete(key);
+				stops.get(key)?.abort();
+				stops.delete(key);
+				ticket.work?.release();
+			}
+		};
+		return {
+			target: async ({ sandbox, holder }) => {
+				const key =
+					holder.kind === "server" ? `${sandbox} server` : `${sandbox} ${holder.workspace} ${holder.session}`;
+				let ticket = tickets.get(key);
+				if (ticket === undefined) {
+					const own = await live.promise;
+					// Held for the ticket's life, under the object's own context (released when it is revoked).
+					const work =
+						holder.kind === "server"
+							? undefined
+							: await own.get(SandboxHolder, {
+									workspace: holder.workspace,
+									machine: sandbox,
+									session: holder.session,
+								});
+					ticket = tickets.get(key) ?? { key, sandbox, work };
+					if (!tickets.has(key)) {
+						tickets.set(key, ticket);
+						if (work !== undefined) {
+							const stop = new AbortController();
+							stops.set(key, stop);
+							void follow(ticket, work, withAbortSignal(stop.signal, own));
+						}
+					} else work?.release();
+				}
+				return relay.value.issue(ticket);
+			},
+			check: async ({ settings }) => {
+				const normal = normalSettings(settings);
+				await checkedMounts(normal, await hidden());
+				return normal;
+			},
+			stop: async ({ sandbox }) => {
+				await sandboxes.value.stop(sandbox);
+				return null;
+			},
+			reset: async ({ sandbox }) => {
+				await sandboxes.value.reset(sandbox);
+				return null;
+			},
+			forget: async ({ sandbox }) => {
+				forgetTickets(sandbox);
+				await sandboxes.value.forget(sandbox);
+				return null;
+			},
+		};
+	});
+}
+
+/** The guest's architecture: the host's (a VM runs guests of its own architecture). */
+function guestArch(): GuestArch {
+	if (process.arch === "x64" || process.arch === "arm64") return process.arch;
+	throw new Error(`gondolin: sandboxes don't run on ${process.arch}`);
+}
+
+/** The plugin's own folder, where its `node_modules` is. */
+function pluginFolder(): string | undefined {
+	try {
+		return join(pluginFile("plugin.json"), "..");
+	} catch {
+		return undefined;
+	}
+}
+
+/** The problem `error` is, for a sandbox's VM state: its own message where it has one, its words as the details. */
+export function problemOf(error: unknown): Problem {
+	const text = error instanceof Error ? error.message : String(error);
+	const own = isChordError(error)
+		? (error.details as { readonly message?: MessageData } | undefined)?.message
+		: undefined;
+	return { message: own ?? messageOf(text), details: text.trim() };
+}
+
+/** The plain words for a failure whose own words are `text`. */
+function messageOf(text: string): MessageData {
+	if (/dev\/kvm|krun|QEMU binary|qemu-system/i.test(text)) return messages.message("noBackend");
+	if (/statically linked pi-env/.test(text)) return messages.message("noDaemon");
+	if (/image|registry|build id/i.test(text)) return messages.message("noImage");
+	return messages.message("startFailed");
+}
