@@ -20,7 +20,6 @@ import {
 	type Static,
 	str,
 	union,
-	viewer,
 } from "@earendil-works/pi-roam/v1";
 import { Machine } from "@earendil-works/pi-roam/v1/environments";
 import { messages } from "./messages.ts";
@@ -200,11 +199,11 @@ const SandboxV1 = gondolinPlugin.thing("sandbox", {
 });
 
 /**
- * A Gondolin sandbox, version 2: version 1's, and the agents' ticks. Inspect (agents, Viewer: any role, so every
- * session working there): its settings and its VM's state. Manage (agents, Admin: an elevation): what Edit gives
- * people; `configure` and `reset` also need Work on This device where the agents are (the machine rule, checked on the
- * server, as Use is for people). Agents also make one at Admin of the place (with Work on This device there), never
- * with a secret's value: values come from people.
+ * A Gondolin sandbox, version 2: version 1's, and the agents' ticks, both at Admin (an elevation), so a session's agents
+ * that only work in a sandbox neither read nor change it. Inspect (agents): its settings and its VM's state. Manage
+ * (agents): what Edit gives people; `configure` and `reset` also need Work on This device where the agents are (the
+ * machine rule, checked on the server, as Use is for people). Agents also make one at Admin of the place (with Work on
+ * This device there), never with a secret's value: values come from people.
  */
 export const Sandbox = SandboxV1.evolve(
 	(e) =>
@@ -214,7 +213,7 @@ export const Sandbox = SandboxV1.evolve(
 		}),
 	{
 		for: { inspect: "agents", manage: "agents" },
-		atLeast: { inspect: viewer, manage: admin },
+		atLeast: { inspect: admin, manage: admin },
 		make: { atLeast: { people: editor, agents: admin } },
 	},
 );

@@ -1,7 +1,7 @@
 // The sandbox kind's tools for the agents (`agent-tools.ts`), run by a real session's agents on a faux model
 // (`testHarness`, the plugin's worker facet). A session's own agents (Editor of their session, the sandbox coming down
-// from Pi) read a sandbox's settings and VM (Inspect) and are refused a change, with the fix; elevated to Admin at Pi
-// they change its settings (secrets kept, re-hosted or dropped, never added) and make one; where This device is hidden
+// from Pi) may neither read nor change a sandbox, refused with the fix; elevated to Admin at Pi they read it and change
+// its settings (secrets kept, re-hosted or dropped, never added) and make one; where This device is hidden
 // from them they may not change or make one. Making one fetches or builds the image: needs Gondolin's VM backend, as
 // `e2e.test.ts`.
 
@@ -131,15 +131,9 @@ describe(
 		const configure = (args: object) =>
 			script(`return await tools.badlogic__gondolin__sandbox__configure(${JSON.stringify({ sandbox, ...args })});`);
 
-		it("lets a session's own agents read a sandbox from above, and refuses them a change with the fix", async () => {
+		it("refuses a session's own agents reading or changing a sandbox from above, with the fix", async () => {
 			const read = await config();
-			assert.equal(read.name, "Box");
-			assert.equal(read.manage, false);
-			const settings = read.settings as typeof DEFAULT_SETTINGS;
-			assert.deepEqual(settings.secrets, [{ name: "API_TOKEN", hosts: ["httpbin.org"] }]);
-			assert.deepEqual(settings.allowedHosts, DEFAULT_SETTINGS.allowedHosts);
-			assert.ok(!JSON.stringify(read).includes("s3cret-value"));
-			assert.equal((read.vm as { phase: string }).phase, "stopped");
+			assert.match(String(read.error), /may not inspect .*ask_elevation/);
 			const refused = await configure({ idleMinutes: 7 });
 			assert.match(String(refused.error), /may not manage .*ask_elevation/);
 		});
@@ -148,9 +142,16 @@ describe(
 			before(() => store.elevate({ workspace: pi, party: agents(), until: NO_TIME, by: by() }, context));
 			after(() => store.takeBack({ workspace: pi, party: agents() }, context));
 
-			it("change its settings, keeping, re-hosting and dropping secrets but never adding one", async () => {
-				assert.deepEqual(await configure({ idleMinutes: 7, allowedHosts: ["github.com"] }), {});
+			it("read it and change its settings, keeping, re-hosting and dropping secrets but never adding one", async () => {
 				let read = await config();
+				assert.equal(read.name, "Box");
+				assert.deepEqual((read.settings as typeof DEFAULT_SETTINGS).secrets, [
+					{ name: "API_TOKEN", hosts: ["httpbin.org"] },
+				]);
+				assert.ok(!JSON.stringify(read).includes("s3cret-value"));
+				assert.equal((read.vm as { phase: string }).phase, "stopped");
+				assert.deepEqual(await configure({ idleMinutes: 7, allowedHosts: ["github.com"] }), {});
+				read = await config();
 				assert.equal(read.manage, true);
 				let settings = read.settings as typeof DEFAULT_SETTINGS;
 				assert.equal(settings.idleMinutes, 7);

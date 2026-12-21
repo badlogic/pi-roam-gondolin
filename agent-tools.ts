@@ -1,5 +1,6 @@
-// The sandbox kind's tools for a session's agents (target §6): read one (`config`: Inspect, any role), make one, change
-// its settings, start, stop, restart, reset it and run Try it (Manage: Admin, an elevation). Making one, changing its
+// The sandbox kind's tools for a session's agents (target §6): read one (`config`: Inspect), make one, change its
+// settings, start, stop, restart, reset it and run Try it (Manage); both ticks at Admin, an elevation, so agents that
+// only work in a sandbox get nothing of these. Making one, changing its
 // settings and resetting it also need Work on This device where the agents are, checked on the server (the machine
 // rule, as Use is for people): a sandbox links This device's folders. Agents never hand Pi a secret's value: they keep
 // a sandbox's secrets (their hosts may change) or drop them; a person adds one in Settings. Nothing is held for these
@@ -163,7 +164,7 @@ function config() {
 		description:
 			`Reads a Gondolin sandbox (${SANDBOX_FROM}): its settings (folders linked in, secrets' names and hosts, ` +
 			"allowed hosts, size, idle minutes) and its VM's state (stopped, downloading, building, starting, running; " +
-			"its last problem), and whether you may manage it.",
+			`its last problem), and whether you may manage it. ${MANAGE_NOTE}.`,
 		parameters: obj({ sandbox: SandboxParam }),
 		structuredOutputSchema: SandboxInfo,
 		replay: "safe",
