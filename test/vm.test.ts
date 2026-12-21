@@ -163,6 +163,24 @@ describe("a sandbox's VM", { skip, timeout: 600_000 }, () => {
 		);
 	});
 
+	it("refuses every request with an empty host list: a bare address and a public host alike", async (t) => {
+		w.settings.set("sandbox-deny", { ...DEFAULT_SETTINGS, allowedHosts: [] });
+		const connection = await w.connector.connect("sandbox-deny" as MachineId, context);
+		t.after(() => connection.close());
+		for (const url of ["http://1.1.1.1/", "https://example.com/"]) {
+			const output: string[] = [];
+			const ran = await connection.host.env.exec(
+				["sh", "-c", `curl -s -m 10 -o /dev/null -w '%{http_code}' ${url}; echo " $?"`],
+				{ cwd: "/root", onOutput: (text) => void output.push(text) },
+				context,
+			);
+			assert.ok(ran.ok);
+			const [code = "", exit = ""] = output.join("").trim().split(/\s+/);
+			// Refused by the policy (403), or the request never completed (curl's 000 and an error exit): no answer.
+			assert.ok(code === "403" || (code === "000" && exit !== "0"), `${url} answered ${code} (exit ${exit})`);
+		}
+	});
+
 	it("reaches only its allowed hosts over HTTPS", async (t) => {
 		w.settings.set("sandbox-net", { ...DEFAULT_SETTINGS, allowedHosts: ["example.com"] });
 		const connection = await w.connector.connect("sandbox-net" as MachineId, context);

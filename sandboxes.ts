@@ -25,6 +25,7 @@ import type { Transport, TransportEvents } from "@earendil-works/pi-roam/v1/serv
 import type { Backend, Vmm } from "./backend.ts";
 import type { Mount, SandboxSettings, VmState } from "./contract.ts";
 import { ConnectionActivity } from "./frames.ts";
+import { policyOf, vmOptions } from "./network.ts";
 import { GUEST_DAEMON_FOLDER, GUEST_TMPFS } from "./settings.ts";
 
 /** The parts of Gondolin's SDK the sandboxes use (the module, or a test's stand-in). */
@@ -273,22 +274,24 @@ export class Sandboxes {
 			const folder = new gondolin.RealFSProvider(mount.host);
 			vfsMounts[mount.guest] = mount.writable ? folder : new gondolin.ReadonlyProvider(folder);
 		}
-		const vm = await gondolin.VM.create({
-			sessionLabel: label,
-			memory: `${settings.memory}M`,
-			cpus: settings.cpus,
-			rootfs: { size: `${settings.disk}G` },
-			tmpfs: Object.fromEntries(GUEST_TMPFS.map((path) => [path, {}])),
-			vfs: { mounts: vfsMounts },
-			...network.options,
-			sandbox: {
-				vmm: backend.vmm,
-				imagePath: disk.image,
-				rootDiskPath: disk.path,
-				rootDiskFormat: "qcow2",
-				...network.sandbox,
-			},
-		});
+		const vm = await gondolin.VM.create(
+			vmOptions({
+				sessionLabel: label,
+				memory: `${settings.memory}M`,
+				cpus: settings.cpus,
+				rootfs: { size: `${settings.disk}G` },
+				tmpfs: Object.fromEntries(GUEST_TMPFS.map((path) => [path, {}])),
+				vfs: { mounts: vfsMounts },
+				...network.options,
+				sandbox: {
+					vmm: backend.vmm,
+					imagePath: disk.image,
+					rootDiskPath: disk.path,
+					rootDiskFormat: "qcow2",
+					...network.sandbox,
+				},
+			}),
+		);
 		try {
 			await vm.start();
 		} catch (error) {
@@ -317,14 +320,16 @@ export class Sandboxes {
 		const kept = facts?.image;
 		if (kept !== undefined && (await exists(path)) && this.#imageThere(kept)) return { path, image: kept };
 		await rm(path, { force: true });
-		const fresh = await this.#options.gondolin.VM.create({
-			sessionLabel: "pi-roam sandbox disk",
-			rootfs: { size: `${settings.disk}G` },
-			vfs: null,
-			// No request leaves it (see `networkOf`: a VM without a network device isn't cut off on every runner).
-			httpHooks: this.#options.gondolin.createHttpHooks({ allowedHosts: [] }).httpHooks,
-			sandbox: { vmm, imagePath: image },
-		});
+		const fresh = await this.#options.gondolin.VM.create(
+			vmOptions({
+				sessionLabel: "pi-roam sandbox disk",
+				rootfs: { size: `${settings.disk}G` },
+				vfs: null,
+				// No request leaves it (`network.ts`).
+				httpHooks: policyOf(this.#options.gondolin.createHttpHooks, []).httpHooks,
+				sandbox: { vmm, imagePath: image },
+			}),
+		);
 		try {
 			await fresh.checkpoint(path);
 		} catch (error) {
@@ -447,8 +452,7 @@ export function folderName(sandbox: string): string {
 /**
  * The VM's network for `settings`: HTTP(S) to the allowed hosts only (none: every request refused), through Gondolin's
  * policy, which the daemon itself checks, with the secrets' values (`values`, by name) put into the requests to their
- * hosts. Never `netEnabled: false`: on Gondolin 0.15.0's krun runner a VM without a network device gets libkrun's
- * socket impersonation, the host's own sockets, unmediated (a guest reached http://1.1.1.1 so).
+ * hosts (`network.ts`).
  */
 function networkOf(
 	gondolin: Gondolin,
@@ -462,7 +466,7 @@ function networkOf(
 			return value === undefined ? [] : [[name, { hosts: [...hosts], value }]];
 		}),
 	);
-	const { httpHooks, env } = gondolin.createHttpHooks({ allowedHosts: [...settings.allowedHosts], secrets });
+	const { httpHooks, env } = policyOf(gondolin.createHttpHooks, settings.allowedHosts, secrets);
 	return { options: { httpHooks, env }, sandbox: {} };
 }
 

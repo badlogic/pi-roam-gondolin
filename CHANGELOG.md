@@ -28,4 +28,7 @@ First release. The image's tarballs are the assets of release v0.1.0.
 
 ### Fixed
 
+- Every VM the plugin starts goes through one guard: Gondolin's declarative policy with an explicit, never empty
+  allow-list (none allowed: `deny-all.invalid`), never `netEnabled: false`.
+
 - A sandbox made with the default settings didn't start ("no sandbox"): its settings document holds no value then.

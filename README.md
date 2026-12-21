@@ -146,11 +146,17 @@ The guest runs pi-env's daemon for Linux, statically linked (Alpine has no glibc
 
 ## Security notes
 
-- **krun and "no network"**: on Gondolin 0.15.0's krun runner, a VM started without a network device
-  (`netEnabled: false`) is *not* cut off: libkrun's transparent socket impersonation hands the guest the host's own
-  sockets, unmediated (a guest reached `http://1.1.1.1` that way). Gondolin's newer releases refuse such a VM. This
-  plugin never starts one: "no network" is an empty allow-list, which keeps the network device and refuses every
-  request (403).
+- **Every VM has an explicit allow-list.** Gondolin's own default is open egress: without HTTP hooks (the SDK without
+  `allowedHosts`, the CLI without `--allow-host`) a guest reaches every public host. And on Gondolin 0.15.0's krun
+  runner a VM started without a network device (`netEnabled: false`) is not cut off: libkrun's transparent socket
+  impersonation hands the guest the host's own sockets, unmediated (a guest reached `http://1.1.1.1` that way;
+  Gondolin's newer releases refuse such a VM). So the plugin starts every VM, the system disk's included, through
+  one guard (`network.ts`): Gondolin's declarative policy (`createHttpHooks`) with the sandbox's list, never
+  `netEnabled: false`, and never an empty list: no host allowed is the one host `deny-all.invalid`, which never
+  resolves, so the daemon's default for a missing list (every host) can't apply either. The daemon enforces it the
+  same on every backend (krun on Linux and macOS, QEMU). Tests check the list the daemon receives for every VM a
+  sandbox starts, and on Linux that a VM with no host allowed gets no answer from `http://1.1.1.1` or
+  `https://example.com`.
 - Secrets never enter the guest: only placeholders do. Their values stay in Pi's vault and in the server's memory for
   a VM's start.
 - A sandbox can't link in Pi's own data or state folders, or a folder holding them.
