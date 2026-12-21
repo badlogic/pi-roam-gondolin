@@ -33,7 +33,8 @@ import {
 	testServer,
 } from "@earendil-works/pi-roam/v1/testing";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-roam/v1/worker";
-import { DEFAULT_SETTINGS, Sandbox, type SandboxId, type SandboxSettings } from "../contract.ts";
+import { DEFAULT_SETTINGS, Sandbox, type SandboxId, type SettingsChange } from "../contract.ts";
+import { SecretDrafts } from "../own.ts";
 import { mirrored } from "./mirror.ts";
 
 const PLUGIN = fileURLToPath(new URL("../", import.meta.url));
@@ -76,8 +77,20 @@ describe("a sandbox in Pi", { skip: runsVms() ? false : "no VM backend here (/de
 		return (await t.client(who, context)).root(fn, context);
 	}
 
+	/** A change of the default settings with `more`. */
+	const change = (more: Partial<SettingsChange> = {}): SettingsChange => ({
+		...DEFAULT_SETTINGS,
+		...more,
+		secrets: more.secrets ?? [],
+	});
+
+	/** Stages `value` as `who`, as their form does when a secret's field is left: its handle. */
+	function stage(who: PagePerson, value: string): Promise<string> {
+		return as(who, async (ctx) => (await (await ctx.get(SecretDrafts, {})).stage({ value }, ctx)).handle);
+	}
+
 	/** Makes a sandbox named `name` in Pi as `who`, with `settings`. */
-	function make(who: PagePerson, name: string, settings: SandboxSettings): Promise<SandboxId> {
+	function make(who: PagePerson, name: string, settings: SettingsChange): Promise<SandboxId> {
 		return as(who, async (ctx) => {
 			const workspace = withTicks(await ctx.get(Workspace, { workspace: pi }), "make")!;
 			const made = await workspace.makeThing({ kind: Sandbox.name, name, input: { settings } }, ctx);
@@ -85,20 +98,37 @@ describe("a sandbox in Pi", { skip: runsVms() ? false : "no VM backend here (/de
 		});
 	}
 
-	it("is made by an owner only, and refuses settings with the person's words", async () => {
+	it("is made by a person who uses This device there, and refuses settings with the person's words", async () => {
+		const vic = await person(t, { name: "Vic", in: [pi], role: "viewer" }, context);
+		await assert.rejects(make(vic, "Vic's", change()));
 		const ann = await person(t, { name: "Ann", in: [pi] }, context);
-		await refused(make(ann, "Ann's", DEFAULT_SETTINGS), "forbidden", "ownerOnly");
-		const sandbox = await make(owner, "Checked", DEFAULT_SETTINGS);
-		await as(owner, async (ctx) => {
+		const sandbox = await make(ann, "Checked", change());
+		await as(ann, async (ctx) => {
 			const held = withTicks(await ctx.get(Sandbox.contract, { workspace: pi, thing: sandbox }), "edit")!;
-			const reserved = { ...DEFAULT_SETTINGS, mounts: [{ host: shared, guest: "/proc/x", writable: false }] };
+			const reserved = change({ mounts: [{ host: shared, guest: "/proc/x", writable: false }] });
 			await refused(held.configure({ settings: reserved }, ctx), "invalid", "guestReserved");
-			const missing = { ...DEFAULT_SETTINGS, mounts: [{ host: "/no/such/folder", guest: "/w", writable: false }] };
+			const missing = change({ mounts: [{ host: "/no/such/folder", guest: "/w", writable: false }] });
 			await refused(held.configure({ settings: missing }, ctx), "invalid", "hostMissing");
-			const data = { ...DEFAULT_SETTINGS, mounts: [{ host: t.dataDir, guest: "/w", writable: false }] };
+			const data = change({ mounts: [{ host: t.dataDir, guest: "/w", writable: false }] });
 			await refused(held.configure({ settings: data }, ctx), "invalid", "hostHidden");
-			await held.configure({ settings: { ...DEFAULT_SETTINGS, idleMinutes: 5 } }, ctx);
+			const unstaged = change({
+				secrets: [{ name: "TOKEN", hosts: ["a.com"], value: { kind: "staged", handle: "nope" } }],
+			});
+			await refused(held.configure({ settings: unstaged }, ctx), "invalid", "secretStale");
+			const never = change({ secrets: [{ name: "TOKEN", hosts: ["a.com"], value: { kind: "kept" } }] });
+			await refused(held.configure({ settings: never }, ctx), "invalid", "secretNoValue");
+			await held.configure({ settings: change({ idleMinutes: 5 }) }, ctx);
 			assert.equal(held.settings.value.idleMinutes, 5);
+			assert.deepEqual(held.settings.value.allowedHosts, DEFAULT_SETTINGS.allowedHosts);
+		});
+		// Another person's staged value is no value of Ann's.
+		const owners = await stage(owner, "the owner's");
+		await as(ann, async (ctx) => {
+			const held = withTicks(await ctx.get(Sandbox.contract, { workspace: pi, thing: sandbox }), "edit")!;
+			const theirs = change({
+				secrets: [{ name: "T", hosts: ["a.com"], value: { kind: "staged", handle: owners } }],
+			});
+			await refused(held.configure({ settings: theirs }, ctx), "invalid", "secretStale");
 		});
 	});
 
@@ -106,10 +136,15 @@ describe("a sandbox in Pi", { skip: runsVms() ? false : "no VM backend here (/de
 		let sandbox: SandboxId;
 		let h: TestHarness;
 		before(async () => {
-			sandbox = await make(owner, "Box", {
-				...DEFAULT_SETTINGS,
-				mounts: [{ host: shared, guest: "/work", writable: true }],
-			});
+			const handle = await stage(owner, "s3cret-value");
+			sandbox = await make(
+				owner,
+				"Box",
+				change({
+					mounts: [{ host: shared, guest: "/work", writable: true }],
+					secrets: [{ name: "API_TOKEN", hosts: ["httpbin.org"], value: { kind: "staged", handle } }],
+				}),
+			);
 			h = await testHarness(
 				t,
 				{
@@ -126,7 +161,11 @@ describe("a sandbox in Pi", { skip: runsVms() ? false : "no VM backend here (/de
 			await h.held(sandbox, (held) => held.granted.has("work"), context);
 			h.respond([
 				fauxAssistantMessage(
-					[fauxToolCall("bash", { command: "cat /etc/os-release | head -1 > os.txt; pwd; id -un" })],
+					[
+						fauxToolCall("bash", {
+							command: "cat /etc/os-release | head -1 > os.txt; pwd; id -un; echo token=$API_TOKEN",
+						}),
+					],
 					{ stopReason: "toolUse" },
 				),
 				fauxAssistantMessage([fauxText("Done.")]),
@@ -136,6 +175,9 @@ describe("a sandbox in Pi", { skip: runsVms() ? false : "no VM backend here (/de
 			assert.ok(result !== undefined && !result.isError, JSON.stringify([h.results(), h.errors]));
 			assert.match(result.text, /\/work/);
 			assert.match(result.text, /root/);
+			// The agent sees the secret as a placeholder only.
+			assert.match(result.text, /token=\S+/);
+			assert.ok(!result.text.includes("s3cret-value"));
 			assert.match(await readFile(join(shared, "os.txt"), "utf8"), /Alpine Linux/);
 			// The prompt names the machine the tools run on.
 			assert.match(h.sections().get("machine") ?? "", /Box/);

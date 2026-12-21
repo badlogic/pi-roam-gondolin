@@ -1,7 +1,8 @@
 // The Gondolin sandbox (`badlogic.gondolin.sandbox`): a machine (`pi.environments.machine`) that is a Linux micro-VM
-// on the machine Pi's server runs on, with the host folders it links in and the network hosts it may reach. Its
-// settings are Edit's (people, Editor); making one and changing its settings is an owner's, since its folders are the
-// owner's machine's (the server checks). Data only: every facet imports it.
+// on the machine Pi's server runs on (This device), with the host folders it links in, its secrets and the network
+// hosts it may reach. Its settings are Edit's (people, Editor); making one, changing its settings and resetting it also
+// need Use of This device at the place, since its folders are This device's (the server checks: the machine rule).
+// Data only: every facet imports it.
 
 import {
 	arr,
@@ -9,6 +10,7 @@ import {
 	editor,
 	type IdOf,
 	int,
+	lit,
 	method,
 	nul,
 	obj,
@@ -37,17 +39,59 @@ export type Mount = Static<typeof Mount>;
 /** A host name pattern the guest's HTTP(S) requests may go to: `*` matches any text (`*.npmjs.org`, `*`: every host). */
 export const HostPattern = str({ min: 1, max: 253, pattern: "^[A-Za-z0-9*._:\\[\\]-]+$" });
 
-/** A Gondolin image selector: `name:tag` of Gondolin's registry or its local store, or a build id. */
-export const ImageName = str({ min: 1, max: 200, pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]*$" });
+/** An environment variable's name, as a secret's placeholder is named in the guest. */
+export const SecretName = str({ min: 1, max: 100, pattern: "^[A-Za-z_][A-Za-z0-9_]*$" });
 
 /**
- * A sandbox's settings: its image, the host folders it links in, the hosts its HTTP(S) requests may reach (none: no
- * network; `*`: every public host), its memory (MiB), processors, system disk (GiB), and the minutes it stays up
- * unused (0: until Pi stops).
+ * A secret as the sandbox keeps it: its name (the guest's environment variable, holding only a placeholder) and the
+ * hosts its value is put into requests for (Gondolin swaps the placeholder in the request's headers on the way out).
+ * The value itself is in Pi's vault (`pi.secrets`), never in the settings.
+ */
+export const SandboxSecret = obj({ name: SecretName, hosts: arr(HostPattern, { min: 1, max: 50 }) });
+
+/** A secret as the sandbox keeps it (see `SandboxSecret`). */
+export type SandboxSecret = Static<typeof SandboxSecret>;
+
+/**
+ * The hosts a new sandbox's HTTP(S) requests may reach: the package registries of the image's languages and of
+ * Alpine, Rust's and Go's, GitHub (its site, API, archives and files), GitLab, and Deno's and JSR's. A person extends or
+ * trims the list; `*` alone allows every public host.
+ */
+export const DEFAULT_ALLOWED_HOSTS: readonly string[] = [
+	"registry.npmjs.org",
+	"registry.yarnpkg.com",
+	"repo.yarnpkg.com",
+	"nodejs.org",
+	"jsr.io",
+	"deno.land",
+	"pypi.org",
+	"files.pythonhosted.org",
+	"dl-cdn.alpinelinux.org",
+	"crates.io",
+	"index.crates.io",
+	"static.crates.io",
+	"static.rust-lang.org",
+	"sh.rustup.rs",
+	"proxy.golang.org",
+	"sum.golang.org",
+	"github.com",
+	"api.github.com",
+	"codeload.github.com",
+	"objects.githubusercontent.com",
+	"raw.githubusercontent.com",
+	"release-assets.githubusercontent.com",
+	"gist.githubusercontent.com",
+	"gitlab.com",
+];
+
+/**
+ * A sandbox's settings: the host folders it links in, its secrets (names and hosts; the values are in the vault), the
+ * hosts its HTTP(S) requests may reach (none: no network; `*`: every public host), its memory (MiB), processors,
+ * system disk (GiB), and the minutes it stays up unused (0: until Pi stops). The image is the plugin's own.
  */
 export const SandboxSettings = obj({
-	image: ImageName,
 	mounts: arr(Mount, { max: 32 }),
+	secrets: arr(SandboxSecret, { max: 32 }),
 	allowedHosts: arr(HostPattern, { max: 200 }),
 	memory: int({ min: 256, max: 65_536 }),
 	cpus: int({ min: 1, max: 64 }),
@@ -58,23 +102,48 @@ export const SandboxSettings = obj({
 /** A sandbox's settings (see `SandboxSettings`). */
 export type SandboxSettings = Static<typeof SandboxSettings>;
 
+/** A secret's value as a change hands it over: the one kept (unchanged), or a new one staged (`SecretDrafts`). */
+export const SecretValue = union([
+	obj({ kind: lit("kept") }),
+	obj({ kind: lit("staged"), handle: str({ min: 1, max: 100 }) }),
+]);
+
+/** A secret as a change hands it over: its name, its hosts, and its value (see `SecretValue`). */
+export const SecretChange = obj({ name: SecretName, hosts: arr(HostPattern, { min: 1, max: 50 }), value: SecretValue });
+
+/** A secret as a change hands it over (see `SecretChange`). */
+export type SecretChange = Static<typeof SecretChange>;
+
+/** A make's or `configure`'s settings: the settings, each secret with its value as handed over. */
+export const SettingsChange = obj({
+	mounts: arr(Mount, { max: 32 }),
+	secrets: arr(SecretChange, { max: 32 }),
+	allowedHosts: arr(HostPattern, { max: 200 }),
+	memory: int({ min: 256, max: 65_536 }),
+	cpus: int({ min: 1, max: 64 }),
+	disk: int({ min: 1, max: 1024 }),
+	idleMinutes: int({ min: 0, max: 10_080 }),
+});
+
+/** A make's or `configure`'s settings (see `SettingsChange`). */
+export type SettingsChange = Static<typeof SettingsChange>;
+
 /**
- * A new sandbox's settings: Gondolin's Alpine image pinned to a release (a moving `latest` stays at whatever a machine
- * downloaded first), no folders, no network, 2 GiB of memory, 2 processors, an 8 GiB system disk, stopped after 15
- * minutes unused.
+ * A new sandbox's settings: no folders, no secrets, the default hosts (`DEFAULT_ALLOWED_HOSTS`), 2 GiB of memory, 2
+ * processors, an 8 GiB system disk, stopped after 15 minutes unused.
  */
 export const DEFAULT_SETTINGS: SandboxSettings = {
-	image: "alpine-base:0.5.0",
 	mounts: [],
-	allowedHosts: [],
+	secrets: [],
+	allowedHosts: [...DEFAULT_ALLOWED_HOSTS],
 	memory: 2048,
 	cpus: 2,
 	disk: 8,
 	idleMinutes: 15,
 };
 
-/** Whether a sandbox's VM is stopped, starting or running. */
-export const VmPhase = oneOf("stopped", "starting", "running");
+/** Whether a sandbox's VM is stopped, waiting for its image (`preparing`: built once per image), starting or running. */
+export const VmPhase = oneOf("stopped", "preparing", "starting", "running");
 
 /**
  * A sandbox's VM as the server last saw it: its phase, since when (ms since the epoch), and the problem that stopped or
@@ -86,13 +155,13 @@ export const VmState = obj({ phase: VmPhase, since: int({ min: 0 }), problem: un
 export type VmState = Static<typeof VmState>;
 
 /** What a make hands over: the new sandbox's settings. */
-export const SandboxInput = obj({ settings: SandboxSettings });
+export const SandboxInput = obj({ settings: SettingsChange });
 
 /**
  * A Gondolin sandbox: a machine (See, Use, Work here: the interface's), and Edit (people, Editor): its settings, its
- * VM's state, `configure` (an owner's: the new settings; the VM restarts when they change it), `stop` (the VM stops
- * now; the next use starts it again) and `reset` (an owner's: the VM stops and its system disk is made anew from the
- * image).
+ * VM's state, `configure` (with Use of This device: the new settings; the VM restarts when they change what it runs),
+ * `stop` (the VM stops now; the next use starts it again) and `reset` (with Use of This device: the VM stops and its
+ * system disk is made anew from the plugin's image as it is now).
  */
 export const Sandbox = gondolinPlugin.thing("sandbox", {
 	implements: Machine,
@@ -100,7 +169,7 @@ export const Sandbox = gondolinPlugin.thing("sandbox", {
 	make: { atLeast: editor, for: "people" },
 	state: { settings: SandboxSettings, vm: VmState },
 	methods: {
-		configure: method(obj({ settings: SandboxSettings }), nul()),
+		configure: method(obj({ settings: SettingsChange }), nul()),
 		stop: method(undefined, nul()),
 		reset: method(undefined, nul()),
 	},

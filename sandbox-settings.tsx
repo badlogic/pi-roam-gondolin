@@ -41,7 +41,7 @@ export function SandboxSettingsPart({
 	const shown = draft ?? draftOf(settings);
 	const read = settingsOf(shown);
 	const save = async () => {
-		if (edit === undefined || !read.ok) return;
+		if (edit === undefined || read.kind !== "ready") return;
 		const result = await action.run((ctx) => edit.configure({ settings: read.settings }, ctx));
 		if (result.kind === "done") {
 			setDraft(undefined);
@@ -99,13 +99,13 @@ export function SandboxSettingsPart({
 			/>
 			{edit === undefined ? null : (
 				<Stack align="stretch" gap="xSmall">
-					{read.ok ? null : <ErrorLine text={text(read.message)} />}
+					{read.kind === "wrong" ? <ErrorLine text={text(read.message)} /> : null}
 					<ErrorLine text={action.error} />
 					{saved ? <Text data-gondolin-saved>{t("saved")}</Text> : null}
 					<Stack align="end">
 						<Button
 							data-gondolin-save
-							disabled={draft === undefined || !read.ok}
+							disabled={draft === undefined || read.kind !== "ready"}
 							onClick={save}
 							pending={action.pending}
 						>

@@ -2,12 +2,13 @@
 // line read into a mount), a line the server would refuse held with its words, and Stop. Run with `npm run test:page`.
 import assert from "node:assert/strict";
 import { afterEach, it } from "node:test";
-import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
+import { allow, constant, BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import { ids } from "@earendil-works/pi-roam/v1/testing";
 import { type PageStandIns, pageStandIns, standIn, standInValue } from "@earendil-works/pi-roam/v1/testing/page";
 import { useThing } from "@earendil-works/pi-roam/v1/web";
 import { waitFor } from "@testing-library/dom";
-import { DEFAULT_SETTINGS, Sandbox, type SandboxSettings, type VmState } from "../contract.ts";
+import { DEFAULT_SETTINGS, Sandbox, type SandboxSettings, type SettingsChange, type VmState } from "../contract.ts";
+import { SecretDrafts } from "../own.ts";
 import { SandboxSettingsPart, SETTINGS_READ } from "../sandbox-settings.tsx";
 import gondolinWeb from "../web.tsx";
 
@@ -15,11 +16,14 @@ const pi = ids.workspace("pi");
 const sandbox = ids.thing("s1", Sandbox);
 
 let page: PageStandIns | undefined;
+/** The values the page staged, in order. */
+let staged: string[] = [];
 afterEach(() => page?.close(context));
 
 /** The page with the sandbox in Pi, the reader holding Edit, its settings and VM as given. */
 async function opened(settings: SandboxSettings, vm: VmState): Promise<PageStandIns> {
 	const kept = standInValue(settings);
+	staged = [];
 	page = await pageStandIns(
 		{
 			builtIns: ["things", "transcript", "mentions", "preferences", "environments"],
@@ -37,12 +41,26 @@ async function opened(settings: SandboxSettings, vm: VmState): Promise<PageStand
 					settings: () => kept.watch(self),
 					vm: () => standInValue(vm).watch(self),
 					configure: async ({ settings: next }) => {
-						kept.set(next);
+						kept.set({ ...next, secrets: next.secrets.map(({ name, hosts }) => ({ name, hosts })) });
 						return null;
 					},
 					stop: async () => null,
 					reset: async () => null,
 				})),
+				// The server's staging, as the test plays it: each value kept under a handle of its own.
+				{
+					serve: (host) =>
+						host.serve(
+							SecretDrafts,
+							() => ({
+								stage: async ({ value }) => {
+									staged.push(value);
+									return { handle: `handle-${staged.length}` };
+								},
+							}),
+							{ admit: () => constant(allow({})) },
+						),
+				},
 			],
 		},
 		context,
@@ -71,26 +89,64 @@ const NO_ROUTE = { value: undefined, inner: [], go: () => {}, replace: () => {} 
 
 const RUNNING: VmState = { phase: "running", since: 1, problem: null };
 
-it("saves the folders typed as mounts, and holds a line it can't read with its words", async () => {
+/** The fields' element for `selector` within the `index`th row of `rows`. */
+function field<E extends Element>(rows: string, index: number, selector: string): E {
+	const row = document.querySelectorAll(`[${rows}]`)[index];
+	const found = row?.querySelector<E>(selector);
+	assert.ok(found !== null && found !== undefined, `${rows}[${index}] ${selector}`);
+	return found;
+}
+
+it("saves a folder row with its access, its sandbox folder following the host folder's name", async () => {
 	const on = await opened(DEFAULT_SETTINGS, RUNNING);
 	await on.screen.findByText("Running");
-	const folders = await waitFor(() => {
-		const field = document.querySelector<HTMLTextAreaElement>("[data-gondolin-folders]");
-		assert.ok(field !== null);
-		return field;
-	});
-	await on.user.type(folders, "nonsense");
-	await on.screen.findByText(/Write the folder as host folder/);
+	assert.match(document.querySelector("[data-gondolin-where]")?.textContent ?? "", /This device/);
+	await on.user.click(await on.screen.findByRole("button", { name: "Add folder" }));
+	const host = await waitFor(() => field<HTMLInputElement>("data-gondolin-folder", 0, "[data-gondolin-folder-host]"));
+	await on.user.type(host, "/srv/my-app");
+	await waitFor(() =>
+		assert.equal(
+			field<HTMLInputElement>("data-gondolin-folder", 0, "[data-gondolin-folder-guest]").value,
+			"/workspace/my-app",
+		),
+	);
+	await on.user.click(field<HTMLElement>("data-gondolin-folder", 0, "[data-gondolin-rw]"));
 	const save = () => document.querySelector<HTMLButtonElement>("[data-gondolin-save]")!;
-	assert.equal(save().disabled, true);
-	await on.user.clear(folders);
-	await on.user.type(folders, "/srv/app:/work/app:rw");
 	await waitFor(() => assert.equal(save().disabled, false));
 	await on.user.click(save());
 	await waitFor(() => assert.ok(document.querySelector("[data-gondolin-saved]") !== null));
-	const sent = on.log.calls.find(({ method }) => method === "configure")?.args as { settings: SandboxSettings };
-	assert.deepEqual(sent.settings.mounts, [{ host: "/srv/app", guest: "/work/app", writable: true }]);
+	const sent = on.log.calls.find(({ method }) => method === "configure")?.args as { settings: SettingsChange };
+	assert.deepEqual(sent.settings.mounts, [{ host: "/srv/my-app", guest: "/workspace/my-app", writable: true }]);
+	assert.deepEqual(sent.settings.allowedHosts, DEFAULT_SETTINGS.allowedHosts);
 	assert.deepEqual(on.errors, []);
+});
+
+it("hands a secret's value to the server when its field is left, and saves only its handle", async () => {
+	const on = await opened(DEFAULT_SETTINGS, RUNNING);
+	await on.user.click(await on.screen.findByRole("button", { name: "Add secret" }));
+	const name = await waitFor(() => field<HTMLInputElement>("data-gondolin-secret", 0, "[data-gondolin-secret-name]"));
+	await on.user.type(name, "GITHUB_TOKEN");
+	await on.user.type(
+		field<HTMLInputElement>("data-gondolin-secret", 0, "[data-gondolin-secret-hosts]"),
+		"api.github.com",
+	);
+	const value = field<HTMLInputElement>("data-gondolin-secret", 0, "[data-gondolin-secret-value]");
+	assert.equal(value.type, "password");
+	await on.user.type(value, "ghp_secret");
+	const save = () => document.querySelector<HTMLButtonElement>("[data-gondolin-save]")!;
+	// Not yet handed over: nothing to save.
+	assert.equal(save().disabled, true);
+	await on.user.tab();
+	await waitFor(() => assert.deepEqual(staged, ["ghp_secret"]));
+	await waitFor(() => assert.equal(value.value, "", "the value leaves the page's field"));
+	await waitFor(() => assert.equal(save().disabled, false));
+	await on.user.click(save());
+	await waitFor(() => assert.ok(on.log.calls.some(({ method }) => method === "configure")));
+	const sent = on.log.calls.find(({ method }) => method === "configure")?.args as { settings: SettingsChange };
+	assert.deepEqual(sent.settings.secrets, [
+		{ name: "GITHUB_TOKEN", hosts: ["api.github.com"], value: { kind: "staged", handle: "handle-1" } },
+	]);
+	assert.ok(!JSON.stringify(sent).includes("ghp_secret"), "the value is not in the change");
 });
 
 it("stops the VM", async () => {

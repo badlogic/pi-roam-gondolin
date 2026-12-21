@@ -4,6 +4,7 @@
 // included, and its next ones are refused. A VM starts with the sandbox's settings as kept when it starts, its folders
 // checked again then (a folder removed since makes the start fail with the person's words).
 
+import { randomBytes } from "node:crypto";
 import { realpath } from "node:fs/promises";
 import { join } from "node:path";
 import { pluginFile } from "@earendil-works/chord/plugins";
@@ -17,11 +18,13 @@ import {
 	lit,
 	type MessageData,
 	method,
+	nul,
 	obj,
 	type PiRoamPrincipal,
 	type Problem,
 	type Reference,
 	SessionId,
+	str,
 	union,
 	until,
 	untilAborted,
@@ -30,8 +33,11 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { givesTo, piEnvDaemons, ServerRuntime } from "@earendil-works/pi-roam/v1/server";
 import { machineAvailable } from "@earendil-works/pi-roam/v1/server/environments";
-import { Sandbox, SandboxId, SandboxSettings } from "./contract.ts";
+import { Secrets, withSecret } from "@earendil-works/pi-roam/v1/server/secrets";
+import { backendOf, THIS_HOST } from "./backend.ts";
+import { Sandbox, SandboxId, SettingsChange } from "./contract.ts";
 import { findDaemon, type GuestArch, stagedDaemon } from "./daemon.ts";
+import { guestArchOf, IMAGE_BASE_URL, IMAGE_RELEASES, SandboxImage } from "./image.ts";
 import { messages } from "./messages.ts";
 import { Target } from "./own.ts";
 import { gondolinPlugin } from "./plugin.ts";
@@ -57,7 +63,13 @@ export const GondolinRuntime = gondolinPlugin.local("runtime", {
 		 * Sandbox settings checked beyond their schema (`settings.ts`), against This device's folders now: answered
 		 * normal; refused with the person's words.
 		 */
-		check: method(obj({ settings: SandboxSettings }), SandboxSettings),
+		check: method(obj({ settings: SettingsChange }), SettingsChange),
+		/** Keeps secret value `value` for person `person` under a new one-time handle (see `SecretDrafts`). */
+		stage: method(obj({ person: str(), value: str({ min: 1, max: 65_536 }) }), obj({ handle: str() })),
+		/** Takes person `person`'s staged value `handle` (once): `null` when it is gone or another's. */
+		take: method(obj({ person: str(), handle: str() }), union([str(), nul()])),
+		/** Gets the image ready in the background (a new sandbox's first start then needn't wait for it). */
+		prepare: method(),
 		/** Stops sandbox `sandbox`'s VM (its next use starts it again). */
 		stop: method(obj({ sandbox: SandboxId })),
 		/** Stops sandbox `sandbox`'s VM and removes its system disk. */
@@ -107,15 +119,38 @@ export function serveRuntime(host: FacetHost<PiRoamPrincipal>): void {
 		const report = (sandbox: string, state: Parameters<typeof store.report>[0]["state"]) => {
 			void live.promise.then((ctx) => store.report({ sandbox: sandbox as SandboxId, state }, ctx)).catch(() => {});
 		};
+		const vault = self.get(Secrets, {});
 		const spec = async (sandbox: SandboxId): Promise<StartSpec> => {
 			const ctx = await live.promise;
 			const settings = await store.settings.get(sandbox, ctx);
 			if (settings === undefined) throw new Error(`gondolin: no sandbox ${sandbox}`);
-			return {
-				settings,
-				mounts: await checkedMounts(settings, await hidden()),
-				label: `pi-roam sandbox ${sandbox}`,
-			};
+			const mounts = await checkedMounts(settings, await hidden());
+			// The values, for this start only: read from the vault, handed to Gondolin's policy, never kept here.
+			const kept = (await store.tokens.get(sandbox, ctx))?.tokens ?? [];
+			const secrets: Record<string, string> = {};
+			for (const { name, token } of kept) {
+				secrets[name] = await withSecret(
+					vault,
+					{ thing: sandbox, token },
+					(bytes) => new TextDecoder().decode(bytes),
+					ctx,
+				);
+			}
+			return { settings, mounts, secrets, label: `pi-roam sandbox ${sandbox}` };
+		};
+		const image = new SandboxImage({
+			builder: gondolin,
+			work: join(root(), "work"),
+			platform: process.platform,
+			arch: guestArchOf(process.arch),
+			baseUrl: IMAGE_BASE_URL,
+			releases: IMAGE_RELEASES,
+		});
+		// Staged secret values, by handle: in memory, for 15 minutes, 10 per person.
+		const staged = new Map<string, { readonly person: string; readonly value: string; readonly at: number }>();
+		const sweep = () => {
+			const now = Date.now();
+			for (const [handle, entry] of staged) if (now - entry.at > STAGED_MS) staged.delete(handle);
 		};
 		// Pi's own folders on This device (its data and state), placed: no sandbox links in one or what holds one.
 		const hidden = () => {
@@ -127,6 +162,8 @@ export function serveRuntime(host: FacetHost<PiRoamPrincipal>): void {
 				new Sandboxes({
 					gondolin,
 					root: root(),
+					backend: () => backendOf(THIS_HOST),
+					image,
 					daemonFolder: () =>
 						stagedDaemon(
 							findDaemon(
@@ -212,6 +249,26 @@ export function serveRuntime(host: FacetHost<PiRoamPrincipal>): void {
 				await checkedMounts(normal, await hidden());
 				return normal;
 			},
+			stage: async ({ person, value }) => {
+				sweep();
+				const mine = [...staged.entries()].filter(([, entry]) => entry.person === person);
+				// The oldest goes first past 10: a person's form only ever needs a few at once.
+				for (const [handle] of mine.slice(0, Math.max(0, mine.length - 9))) staged.delete(handle);
+				const handle = randomBytes(24).toString("hex");
+				staged.set(handle, { person, value, at: Date.now() });
+				return { handle };
+			},
+			take: async ({ person, handle }) => {
+				sweep();
+				const entry = staged.get(handle);
+				if (entry === undefined || entry.person !== person) return null;
+				staged.delete(handle);
+				return entry.value;
+			},
+			prepare: async () => {
+				void image.ensure().catch(() => {});
+				return null;
+			},
 			stop: async ({ sandbox }) => {
 				await sandboxes.value.stop(sandbox);
 				return null;
@@ -228,6 +285,9 @@ export function serveRuntime(host: FacetHost<PiRoamPrincipal>): void {
 		};
 	});
 }
+
+/** How long a staged secret value waits for its make or change, ms. */
+const STAGED_MS = 15 * 60_000;
 
 /** The guest's architecture: the host's (a VM runs guests of its own architecture). */
 function guestArch(): GuestArch {
@@ -257,6 +317,7 @@ export function problemOf(error: unknown): Problem {
 function messageOf(text: string): MessageData {
 	if (/dev\/kvm|krun|QEMU binary|qemu-system/i.test(text)) return messages.message("noBackend");
 	if (/statically linked pi-env/.test(text)) return messages.message("noDaemon");
-	if (/image|registry|build id/i.test(text)) return messages.message("noImage");
+	if (/kvm|Hypervisor|QEMU/i.test(text)) return messages.message("noBackend");
+	if (/sandbox image|image|registry|build id/i.test(text)) return messages.message("noImage");
 	return messages.message("startFailed");
 }

@@ -8,17 +8,21 @@
 // shutdown). Stopping ends its channels; pi-env's connections start again at their next request, which starts the VM
 // again. Kept terminals end with their VM.
 //
+// The image is the plugin's (`image.ts`), fetched or built once per machine (the VM's state is `preparing` meanwhile).
 // The system disk (`/`, with `/root`) is the sandbox's own qcow2 file in its folder, kept across VM starts, made from
-// the image at its first start (a checkpoint of a fresh VM, so Gondolin writes it) and made again when the image
-// changes or on a reset. `/tmp`, `/var/tmp`, `/var/cache` and `/var/log` are in memory, per start.
+// the image at its first start (a checkpoint of a fresh VM, so Gondolin writes it), kept while its image is in
+// Gondolin's store, and made anew on a reset. `/tmp`, `/var/tmp`, `/var/cache` and `/var/log` are in memory, per start.
+// The backend is chosen per system (`backend.ts`). Secrets' values reach Gondolin's network policy for one start; the
+// guest sees placeholders.
 //
 // A channel is pi-env's daemon (`pi-env serve --token <hex>`), linked in read-only at `/opt/pi-roam`, run with
 // `vm.exec` and its stdin and stdout as the channel's bytes.
 
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { ExecProcess, VM, VMOptions } from "@earendil-works/gondolin";
 import type { Transport, TransportEvents } from "@earendil-works/pi-roam/v1/server";
+import type { Backend, Vmm } from "./backend.ts";
 import type { Mount, SandboxSettings, VmState } from "./contract.ts";
 import { ConnectionActivity } from "./frames.ts";
 import { GUEST_DAEMON_FOLDER, GUEST_TMPFS } from "./settings.ts";
@@ -26,13 +30,17 @@ import { GUEST_DAEMON_FOLDER, GUEST_TMPFS } from "./settings.ts";
 /** The parts of Gondolin's SDK the sandboxes use (the module, or a test's stand-in). */
 export type Gondolin = Pick<
 	typeof import("@earendil-works/gondolin"),
-	"VM" | "RealFSProvider" | "ReadonlyProvider" | "createHttpHooks"
+	"VM" | "RealFSProvider" | "ReadonlyProvider" | "createHttpHooks" | "resolveImageSelector"
 >;
 
-/** What a sandbox's VM is started with: its settings, its folders as checked (`checkedMounts`) and a label. */
+/**
+ * What a sandbox's VM is started with: its settings, its folders as checked (`checkedMounts`), its secrets' values
+ * by name (read from the vault for this start only) and a label.
+ */
 export type StartSpec = {
 	readonly settings: SandboxSettings;
 	readonly mounts: readonly Mount[];
+	readonly secrets: Readonly<Record<string, string>>;
 	readonly label: string;
 };
 
@@ -41,6 +49,10 @@ export type SandboxesOptions = {
 	readonly gondolin: Gondolin;
 	/** The plugin's data folder on This device: each sandbox's folder (its system disk) is below it. */
 	readonly root: string;
+	/** The VM backend for this machine (`backend.ts`): refused at a start while it says what is missing. */
+	readonly backend: () => Backend;
+	/** The guest image: its build id, fetched or built first when missing (`onFetch` told then). */
+	readonly image: { ensure(onFetch?: () => void): Promise<string> };
 	/** The host folder holding pi-env's daemon as `pi-env`, staged for the guest (`stagedDaemon`). */
 	readonly daemonFolder: () => Promise<string>;
 	/** Told each change of a sandbox's VM state. */
@@ -190,7 +202,6 @@ export class Sandboxes {
 			stopping: false,
 		};
 		this.#running.set(sandbox, running);
-		this.#options.onState(sandbox, { phase: "starting", since: this.#now(), problem: null });
 		running.started.then(
 			() => {
 				running.startedAt = this.#now();
@@ -210,12 +221,18 @@ export class Sandboxes {
 	}
 
 	/** Starts sandbox `sandbox`'s VM with `spec`, its system disk made first when it has none for its image. */
-	async #start(sandbox: string, { settings, mounts, label }: StartSpec): Promise<VM> {
+	async #start(sandbox: string, { settings, mounts, secrets, label }: StartSpec): Promise<VM> {
 		const { gondolin } = this.#options;
+		const backend = this.#options.backend();
+		if (backend.problem !== undefined) throw new Error(`gondolin: ${backend.problem}`);
 		await mkdir(this.#folder(sandbox), { recursive: true, mode: 0o700 });
-		const disk = await this.#diskFor(sandbox, settings);
+		const image = await this.#options.image.ensure(() =>
+			this.#options.onState(sandbox, { phase: "preparing", since: this.#now(), problem: null }),
+		);
+		this.#options.onState(sandbox, { phase: "starting", since: this.#now(), problem: null });
+		const disk = await this.#diskFor(sandbox, settings, image, backend.vmm);
 		const daemonFolder = await this.#options.daemonFolder();
-		const network = networkOf(gondolin, settings);
+		const network = networkOf(gondolin, settings, secrets);
 		const vfsMounts: NonNullable<NonNullable<VMOptions["vfs"]>["mounts"]> = {
 			[GUEST_DAEMON_FOLDER]: new gondolin.ReadonlyProvider(new gondolin.RealFSProvider(daemonFolder)),
 		};
@@ -232,8 +249,9 @@ export class Sandboxes {
 			vfs: { mounts: vfsMounts },
 			...network.options,
 			sandbox: {
-				imagePath: settings.image,
-				rootDiskPath: disk,
+				vmm: backend.vmm,
+				imagePath: disk.image,
+				rootDiskPath: disk.path,
 				rootDiskFormat: "qcow2",
 				...network.sandbox,
 			},
@@ -248,31 +266,50 @@ export class Sandboxes {
 	}
 
 	/**
-	 * Sandbox `sandbox`'s system disk for `settings`' image: the one kept when it was made from that image, else a new
-	 * one, the checkpoint of a fresh VM of the image grown to the disk size.
+	 * Sandbox `sandbox`'s system disk and the image it belongs to: the one kept while its image is still in the store
+	 * (a newer image of the plugin reaches it at a reset), else a new one from `image`, the checkpoint of a fresh VM
+	 * of it grown to the disk size.
 	 */
-	async #diskFor(sandbox: string, settings: SandboxSettings): Promise<string> {
-		const disk = this.#disk(sandbox);
+	async #diskFor(
+		sandbox: string,
+		settings: SandboxSettings,
+		image: string,
+		vmm: Vmm,
+	): Promise<{ readonly path: string; readonly image: string }> {
+		const path = this.#disk(sandbox);
 		const facts = await readFile(this.#diskFacts(sandbox), "utf8").then(
 			(text) => JSON.parse(text) as { readonly image?: string },
 			() => undefined,
 		);
-		if (facts?.image === settings.image) return disk;
-		await rm(disk, { force: true });
+		const kept = facts?.image;
+		if (kept !== undefined && (await exists(path)) && this.#imageThere(kept)) return { path, image: kept };
+		await rm(path, { force: true });
 		const fresh = await this.#options.gondolin.VM.create({
 			sessionLabel: "pi-roam sandbox disk",
 			rootfs: { size: `${settings.disk}G` },
 			vfs: null,
-			sandbox: { imagePath: settings.image, netEnabled: false },
+			// No request leaves it (see `networkOf`: a VM without a network device isn't cut off on every runner).
+			httpHooks: this.#options.gondolin.createHttpHooks({ allowedHosts: [] }).httpHooks,
+			sandbox: { vmm, imagePath: image },
 		});
 		try {
-			await fresh.checkpoint(disk);
+			await fresh.checkpoint(path);
 		} catch (error) {
 			await fresh.close().catch(() => {});
 			throw error;
 		}
-		await writeFile(this.#diskFacts(sandbox), `${JSON.stringify({ image: settings.image })}\n`, { mode: 0o600 });
-		return disk;
+		await writeFile(this.#diskFacts(sandbox), `${JSON.stringify({ image })}\n`, { mode: 0o600 });
+		return { path, image };
+	}
+
+	/** Whether image `buildId` is in Gondolin's store. */
+	#imageThere(buildId: string): boolean {
+		try {
+			this.#options.gondolin.resolveImageSelector(buildId);
+			return true;
+		} catch {
+			return false;
+		}
 	}
 
 	/** A channel on `running`'s VM `vm`: the daemon started for `token`, its bytes to `events`. */
@@ -375,16 +412,33 @@ export function folderName(sandbox: string): string {
 }
 
 /**
- * The VM's network for `settings`: none without allowed hosts (no network device); else HTTP(S) to the allowed hosts
- * only, through Gondolin's policy, which the daemon itself checks.
+ * The VM's network for `settings`: HTTP(S) to the allowed hosts only (none: every request refused), through Gondolin's
+ * policy, which the daemon itself checks, with the secrets' values (`values`, by name) put into the requests to their
+ * hosts. Never `netEnabled: false`: on Gondolin 0.15.0's krun runner a VM without a network device gets libkrun's
+ * socket impersonation, the host's own sockets, unmediated (a guest reached http://1.1.1.1 so).
  */
 function networkOf(
 	gondolin: Gondolin,
 	settings: SandboxSettings,
-): { readonly options: Pick<VMOptions, "httpHooks" | "env">; readonly sandbox: { netEnabled?: boolean } } {
-	if (settings.allowedHosts.length === 0) return { options: {}, sandbox: { netEnabled: false } };
-	const { httpHooks, env } = gondolin.createHttpHooks({ allowedHosts: [...settings.allowedHosts] });
+	values: Readonly<Record<string, string>>,
+): { readonly options: Pick<VMOptions, "httpHooks" | "env">; readonly sandbox: Record<string, never> } {
+	// Each secret: its placeholder in the guest's environment, its value swapped in only for its hosts' requests.
+	const secrets = Object.fromEntries(
+		settings.secrets.flatMap(({ name, hosts }) => {
+			const value = values[name];
+			return value === undefined ? [] : [[name, { hosts: [...hosts], value }]];
+		}),
+	);
+	const { httpHooks, env } = gondolin.createHttpHooks({ allowedHosts: [...settings.allowedHosts], secrets });
 	return { options: { httpHooks, env }, sandbox: {} };
+}
+
+/** Whether `path` is there. */
+async function exists(path: string): Promise<boolean> {
+	return stat(path).then(
+		() => true,
+		() => false,
+	);
 }
 
 /** How long a stopping VM's guest may take to flush its disk, ms. */

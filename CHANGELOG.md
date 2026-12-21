@@ -2,7 +2,13 @@
 
 ### Added
 
-- Gondolin sandbox (`badlogic.gondolin.sandbox`): a machine that is a Gondolin micro-VM on This device, with the host
-  folders it links in (read-only or writable), the hosts its HTTP(S) requests may reach (none by default), its image,
-  memory, processors, system disk and idle minutes. Started at its first use, stopped when idle, its system disk kept
-  across stops. Commands, files, kept terminals and file search through pi-env's daemon in the guest.
+- Gondolin sandbox (`badlogic.gondolin.sandbox`): a machine that is a Gondolin micro-VM on This device. Its settings:
+  folders of This device, each read-only or read and write; secrets (environment variables the guest sees as
+  placeholders, their values in Pi's vault and put into HTTPS requests to their hosts only); the allowed hosts,
+  defaulting to the package registries and GitHub; memory, processors, system disk and idle minutes. Making one and
+  changing it need Use of This device. Started at its first use, stopped when idle, its system disk kept across stops.
+  Commands, files, kept terminals and file search through pi-env's daemon in the guest.
+- The plugin's image (`pi-roam-sandbox:0.1.0`): Alpine Linux with git, gh, bash, curl, ripgrep, fd, jq, build tools,
+  Node.js 24 with npm, Python 3.12 with pip, venv and uv, and more; downloaded pinned per architecture, or built on
+  Linux; `npm run build:image` builds its releases.
+- The VM backend chosen per system: krun on Linux x86_64 (KVM) and Apple silicon, QEMU on Linux arm64 and Intel Macs.

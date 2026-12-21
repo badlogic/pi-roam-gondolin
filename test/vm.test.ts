@@ -14,9 +14,11 @@ import * as gondolin from "@earendil-works/gondolin";
 import { BACKGROUND_CONTEXT as context, type Reference } from "@earendil-works/pi-roam/v1";
 import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import { machineConnectorCases } from "@earendil-works/pi-roam/v1/testing";
+import { backendOf, THIS_HOST } from "../backend.ts";
 import { sandboxConnector } from "../connector.ts";
 import { DEFAULT_SETTINGS, type SandboxSettings } from "../contract.ts";
 import { findDaemon, stagedDaemon } from "../daemon.ts";
+import { guestArchOf, IMAGE_BASE_URL, IMAGE_RELEASES, SandboxImage } from "../image.ts";
 import { Relay, type Ticketed } from "../relay.ts";
 import type { GondolinRuntime } from "../runtime.ts";
 import { Sandboxes } from "../sandboxes.ts";
@@ -41,11 +43,22 @@ const skip = runsVms() ? false : "no VM backend here (/dev/kvm)";
 async function world() {
 	const root = await mkdtemp(join(tmpdir(), "gondolin-test-"));
 	const settings = new Map<string, SandboxSettings>();
+	const secrets = new Map<string, Record<string, string>>();
 	let clock = Date.now();
 	const states: { sandbox: string; phase: string }[] = [];
 	const sandboxes = new Sandboxes({
 		gondolin,
 		root,
+		backend: () => backendOf(THIS_HOST),
+		// The plugin's image: from Gondolin's store, else downloaded or built (once per machine).
+		image: new SandboxImage({
+			builder: gondolin,
+			work: join(root, "work"),
+			platform: process.platform,
+			arch: guestArchOf(process.arch),
+			baseUrl: IMAGE_BASE_URL,
+			releases: IMAGE_RELEASES,
+		}),
 		daemonFolder: () =>
 			stagedDaemon(
 				findDaemon({ pi: () => undefined, pluginFolder: PLUGIN }, process.arch === "arm64" ? "arm64" : "x64"),
@@ -63,7 +76,12 @@ async function world() {
 		const wanted = settings.get(ticket.sandbox) ?? DEFAULT_SETTINGS;
 		return sandboxes.open(
 			ticket.sandbox,
-			async () => ({ settings: wanted, mounts: await checkedMounts(wanted, []), label: "pi-roam test" }),
+			async () => ({
+				settings: wanted,
+				mounts: await checkedMounts(wanted, []),
+				secrets: secrets.get(ticket.sandbox) ?? {},
+				label: "pi-roam test",
+			}),
 			token,
 			events,
 			signal,
@@ -76,6 +94,7 @@ async function world() {
 	return {
 		root,
 		settings,
+		secrets,
 		states,
 		sandboxes,
 		connector: sandboxConnector(runtime),
@@ -110,6 +129,7 @@ describe("a sandbox's VM", { skip, timeout: 600_000 }, () => {
 		await writeFile(join(ro, "in.txt"), "from the host\n");
 		w.settings.set("sandbox-mounts", {
 			...DEFAULT_SETTINGS,
+			allowedHosts: [],
 			mounts: [
 				{ host: ro, guest: "/work/ro", writable: false },
 				{ host: rw, guest: "/work/rw", writable: true },
@@ -126,12 +146,21 @@ describe("a sandbox's VM", { skip, timeout: 600_000 }, () => {
 		assert.equal(await readFile(join(rw, "out.txt"), "utf8"), "from the guest\n");
 		const output: string[] = [];
 		const ran = await env.exec(
-			["sh", "-c", "wget -q -T 5 -O- http://example.com >/dev/null 2>&1 && echo online || echo offline"],
+			[
+				"sh",
+				"-c",
+				// A name and a bare address alike: no request leaves (krun's socket impersonation stays off).
+				"for u in https://example.com/ http://1.1.1.1/; do curl -s -m 5 -o /dev/null -w '%{http_code} ' $u; done",
+			],
 			{ cwd: "/root", onOutput: (text) => void output.push(text) },
 			context,
 		);
 		assert.ok(ran.ok);
-		assert.equal(output.join("").trim(), "offline");
+		const codes = output.join("").trim().split(/\s+/);
+		assert.ok(
+			codes.every((code) => code === "000" || code === "403"),
+			`nothing leaves: ${codes.join(" ")}`,
+		);
 	});
 
 	it("reaches only its allowed hosts over HTTPS", async (t) => {
@@ -150,6 +179,50 @@ describe("a sandbox's VM", { skip, timeout: 600_000 }, () => {
 		};
 		assert.equal(await status("https://example.com/"), "200");
 		assert.equal(await status("https://www.google.com/"), "403");
+	});
+
+	it("sees a secret as a placeholder, its value put into requests to its hosts only", async (t) => {
+		w.settings.set("sandbox-secret", {
+			...DEFAULT_SETTINGS,
+			allowedHosts: ["httpbin.org", "postman-echo.com"],
+			secrets: [{ name: "API_TOKEN", hosts: ["httpbin.org"] }],
+		});
+		w.secrets.set("sandbox-secret", { API_TOKEN: "s3cret-value" });
+		const connection = await w.connector.connect("sandbox-secret" as MachineId, context);
+		t.after(() => connection.close());
+		const run = async (command: string) => {
+			const output: string[] = [];
+			const ran = await connection.host.env.exec(
+				["sh", "-c", command],
+				{ cwd: "/root", onOutput: (text) => void output.push(text) },
+				context,
+			);
+			assert.ok(ran.ok);
+			return output.join("");
+		};
+		const seen = await run("echo $API_TOKEN");
+		assert.ok(seen.trim() !== "" && !seen.includes("s3cret-value"), `the guest sees a placeholder: ${seen}`);
+		const sent = await run('curl -s -m 20 -H "Authorization: Bearer $API_TOKEN" https://httpbin.org/headers');
+		assert.match(sent, /Bearer s3cret-value/);
+		const other = await run('curl -s -m 20 -H "Authorization: Bearer $API_TOKEN" https://postman-echo.com/headers');
+		assert.ok(!other.includes("s3cret-value"), "another host gets the placeholder");
+	});
+
+	it("has the plugin's tools", async (t) => {
+		const connection = await w.connector.connect("sandbox-tools" as MachineId, context);
+		t.after(() => connection.close());
+		const output: string[] = [];
+		const ran = await connection.host.env.exec(
+			[
+				"sh",
+				"-c",
+				"for c in git rg fd jq gcc make node npm python3 pip3 uv curl ssh unzip xz less ps gh; do command -v $c >/dev/null || echo missing $c; done; python3 -m venv /tmp/v && echo venv",
+			],
+			{ cwd: "/root", onOutput: (text) => void output.push(text) },
+			context,
+		);
+		assert.ok(ran.ok);
+		assert.equal(output.join("").trim(), "venv");
 	});
 
 	it("keeps its system disk across a stop, stops when idle, and starts again at the next use", async (t) => {

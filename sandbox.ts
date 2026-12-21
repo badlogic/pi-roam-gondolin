@@ -1,15 +1,33 @@
-// The sandbox kind on the server (`thingServer`): its object over the store, and its hooks. A make and a change of
-// the settings are an owner's (the folders it links in are This device's): checked here, with the settings checked
-// beyond their schema (`settings.ts`). A change that runs another VM stops the running one, and the machine's kept
-// connection starts over; the next use starts the VM with the new settings.
+// The sandbox kind on the server (`thingServer`): its object over the store, and its hooks. A make, a change of the
+// settings and a reset need Use of This device at the place (the machine rule: its folders are This device's, and the
+// VM runs there), checked here, with the settings checked beyond their schema (`settings.ts`). A secret's value comes
+// staged (`SecretDrafts`) and goes into Pi's vault; the store keeps only its token. A change that runs another VM (a
+// setting of the VM's, a new secret value) stops the running one, and the machine's kept connection starts over; the
+// next use starts the VM with the new settings.
 
-import { type Ctx, type FacetHost, forbidden, type PersonId, type PiRoamPrincipal } from "@earendil-works/pi-roam/v1";
-import { callerKey, OwnerAccess, thingServer } from "@earendil-works/pi-roam/v1/server";
-import { machineGone, machineStatus, reconnectMachine } from "@earendil-works/pi-roam/v1/server/environments";
-import { Sandbox } from "./contract.ts";
+import {
+	type Caller,
+	type Ctx,
+	type FacetHost,
+	forbidden,
+	invalid,
+	type PiRoamPrincipal,
+	type WorkspaceId,
+} from "@earendil-works/pi-roam/v1";
+import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
+import { OneThing, Things, thingServer } from "@earendil-works/pi-roam/v1/server";
+import {
+	machineAnswer,
+	machineAvailable,
+	machineGone,
+	machineStatus,
+	reconnectMachine,
+} from "@earendil-works/pi-roam/v1/server/environments";
+import { Secrets } from "@earendil-works/pi-roam/v1/server/secrets";
+import { Sandbox, type SandboxId, type SettingsChange } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { GondolinRuntime } from "./runtime.ts";
-import { sameVm } from "./settings.ts";
+import { keptSettings, sameVm } from "./settings.ts";
 import { GondolinStore } from "./store.ts";
 
 /** Serves the sandbox kind on `host`. */
@@ -17,7 +35,7 @@ export function serveSandbox(host: FacetHost<PiRoamPrincipal>): void {
 	thingServer(host, Sandbox, {
 		// Device policy may restrict making machines (`make`, by the kind's entry or the machines' interface).
 		policy: { restrict: {} },
-		implement: ({ thing, caller, self }) => {
+		implement: ({ thing, workspace, caller, self }) => {
 			const store = self.get(GondolinStore, {});
 			const runtime = self.get(GondolinRuntime, {});
 			// Pinned for this object: loaded before it goes live, kept while it lives.
@@ -28,11 +46,11 @@ export function serveSandbox(host: FacetHost<PiRoamPrincipal>): void {
 				settings: () => self.derive([settings], ([value]) => value),
 				vm: () => self.derive([vm], ([value]) => value),
 				configure: async ({ settings: wanted }, ctx) => {
-					await ownerOnly(caller, ctx);
-					const next = await runtime.check({ settings: wanted }, ctx);
+					await usesThisDevice(caller, workspace, ctx);
 					const before = await store.settings.get(thing, ctx);
-					await store.set({ sandbox: thing, settings: next }, ctx);
-					if (before === undefined || !sameVm(before, next)) {
+					const { changed } = await keep(thing, wanted, caller, ctx);
+					const after = await store.settings.get(thing, ctx);
+					if (before === undefined || after === undefined || changed || !sameVm(before, after)) {
 						await runtime.stop({ sandbox: thing }, ctx);
 						await reconnectMachine(thing, ctx);
 					}
@@ -43,40 +61,108 @@ export function serveSandbox(host: FacetHost<PiRoamPrincipal>): void {
 					return null;
 				},
 				reset: async (ctx) => {
-					await ownerOnly(caller, ctx);
+					await usesThisDevice(caller, workspace, ctx);
 					await runtime.reset({ sandbox: thing }, ctx);
 					await reconnectMachine(thing, ctx);
 					return null;
 				},
 			};
 		},
-		making: async ({ thing, input, by }, ctx) => {
-			await ownerOnly(by, ctx);
-			const settings = await (await ctx.get(GondolinRuntime, {})).check({ settings: input.settings }, ctx);
-			await (await ctx.get(GondolinStore, {})).set({ sandbox: thing, settings }, ctx);
+		making: async ({ thing, workspace, input, by }, ctx) => {
+			const caller = callerOf(by);
+			await usesThisDevice(caller, workspace, ctx);
+			await keep(thing, input.settings, caller, ctx);
+			// The image, fetched or built once, is ready by the first use more often than not.
+			await (await ctx.get(GondolinRuntime, {})).prepare(ctx);
 		},
 		deleted: async (thing, ctx) => {
 			await machineGone(thing, ctx);
 			await (await ctx.get(GondolinRuntime, {})).forget({ sandbox: thing }, ctx);
-			await (await ctx.get(GondolinStore, {})).clear({ sandbox: thing }, ctx);
+			const store = await ctx.get(GondolinStore, {});
+			const vault = await ctx.get(Secrets, {});
+			for (const { token } of (await store.tokens.get(thing, ctx))?.tokens ?? []) {
+				await vault.remove({ thing, token }, ctx).catch(() => {});
+			}
+			await store.clear({ sandbox: thing }, ctx);
 		},
 	});
 }
 
 /**
- * Refuses `by` unless it is an owner or server code (the server, a plugin, a thing's keeper): the folders a sandbox
- * links in are This device's. An agent is refused.
+ * Keeps change `wanted` for sandbox `thing`: checked, its new secret values (staged by `caller`) put into the vault and
+ * the replaced or dropped ones removed, then the settings and tokens written. `changed`: a secret's value changed.
  */
-async function ownerOnly(
-	by: { readonly kind: string; readonly person?: PersonId },
+async function keep(
+	thing: SandboxId,
+	wanted: SettingsChange,
+	caller: Caller,
 	ctx: Ctx<PiRoamPrincipal>,
-): Promise<void> {
-	if (by.kind !== "person" && by.kind !== "agent") return;
-	if (by.kind === "person" && by.person !== undefined) {
-		const access = await ctx.get(OwnerAccess, {
-			callerKey: callerKey({ kind: "person", person: by.person, name: "" }),
-		});
-		if (access.owner.value) return;
+): Promise<{ readonly changed: boolean }> {
+	const runtime = await ctx.get(GondolinRuntime, {});
+	const store = await ctx.get(GondolinStore, {});
+	const vault = await ctx.get(Secrets, {});
+	const change = await runtime.check({ settings: wanted }, ctx);
+	const before = new Map(((await store.tokens.get(thing, ctx))?.tokens ?? []).map(({ name, token }) => [name, token]));
+	const tokens: { name: string; token: string }[] = [];
+	const made: string[] = [];
+	let changed = false;
+	try {
+		for (const secret of change.secrets) {
+			if (secret.value.kind === "kept") {
+				const token = before.get(secret.name);
+				if (token === undefined) {
+					throw invalid("args", `gondolin: ${secret.name} has no value`, {
+						message: messages.message("secretNoValue", secret.name),
+					});
+				}
+				tokens.push({ name: secret.name, token });
+				continue;
+			}
+			const person = caller.kind === "person" ? caller.person : "";
+			const value = await runtime.take({ person, handle: secret.value.handle }, ctx);
+			if (value === null) {
+				throw invalid("args", `gondolin: ${secret.name}'s value is no longer staged`, {
+					message: messages.message("secretStale", secret.name),
+				});
+			}
+			const token = await vault.put({ thing, value: new TextEncoder().encode(value) }, ctx);
+			made.push(token);
+			tokens.push({ name: secret.name, token });
+			changed = true;
+		}
+	} catch (error) {
+		// Nothing of this change stays in the vault.
+		for (const token of made) await vault.remove({ thing, token }, ctx).catch(() => {});
+		throw error;
 	}
-	throw forbidden("gondolin: only an owner may set up a sandbox", { message: messages.message("ownerOnly") });
+	await store.setAll({ sandbox: thing, settings: keptSettings(change), tokens: { tokens } }, ctx);
+	const kept = new Set(tokens.map(({ token }) => token));
+	for (const [, token] of before) {
+		if (kept.has(token)) continue;
+		changed = true;
+		await vault.remove({ thing, token }, ctx).catch(() => {});
+	}
+	return { changed };
+}
+
+/** A make's maker as the machine rule reads it: a person, an agent, else server code. */
+function callerOf(by: { readonly kind: string; readonly person?: unknown; readonly session?: unknown }): Caller {
+	if (by.kind === "person") return { kind: "person", person: by.person } as Caller;
+	if (by.kind === "agent") return { kind: "agent", session: by.session } as Caller;
+	return { kind: "server" };
+}
+
+/**
+ * Refuses `caller` unless the machine rule lets it use This device in `workspace` (a person needs Use there; server
+ * code always may): a sandbox links This device's folders and runs there.
+ */
+async function usesThisDevice(caller: Caller, workspace: WorkspaceId, ctx: Ctx<PiRoamPrincipal>): Promise<void> {
+	if (caller.kind === "server") return;
+	const device = (await ctx.get(OneThing, { kind: ThisDevice.name })).thing.value;
+	const answer =
+		device === "" ? undefined : await machineAnswer(await ctx.get(Things, {}), workspace, device, caller, ctx);
+	if (caller.kind === "person" && machineAvailable(caller, answer)) return;
+	throw forbidden("gondolin: setting up a sandbox needs Use of This device here", {
+		message: messages.message("noUse"),
+	});
 }
