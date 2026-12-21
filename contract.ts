@@ -142,8 +142,11 @@ export const DEFAULT_SETTINGS: SandboxSettings = {
 	idleMinutes: 15,
 };
 
-/** Whether a sandbox's VM is stopped, waiting for its image (`preparing`: built once per image), starting or running. */
-export const VmPhase = oneOf("stopped", "preparing", "starting", "running");
+/**
+ * Whether a sandbox's VM is stopped, waiting for the image (downloading or building it: once per machine), starting
+ * (its system disk made at a first start, then the VM booted) or running.
+ */
+export const VmPhase = oneOf("stopped", "downloading", "building", "starting", "running");
 
 /**
  * A sandbox's VM as the server last saw it: its phase, since when (ms since the epoch), and the problem that stopped or
@@ -154,14 +157,21 @@ export const VmState = obj({ phase: VmPhase, since: int({ min: 0 }), problem: un
 /** A sandbox's VM as the server last saw it (see `VmState`). */
 export type VmState = Static<typeof VmState>;
 
+/** What Try it ran and saw: the command, its exit code and its output (stdout and stderr, cut at 8 KiB). */
+export const TryItResult = obj({ command: str(), exitCode: int(), output: str() });
+
+/** What Try it ran and saw (see `TryItResult`). */
+export type TryItResult = Static<typeof TryItResult>;
+
 /** What a make hands over: the new sandbox's settings. */
 export const SandboxInput = obj({ settings: SettingsChange });
 
 /**
  * A Gondolin sandbox: a machine (See, Use, Work here: the interface's), and Edit (people, Editor): its settings, its
  * VM's state, `configure` (with Use of This device: the new settings; the VM restarts when they change what it runs),
- * `stop` (the VM stops now; the next use starts it again) and `reset` (with Use of This device: the VM stops and its
- * system disk is made anew from the plugin's image as it is now).
+ * `start` (now, rather than at the first use), `restart`, `stop` (the next use starts it again), `reset` (with Use of
+ * This device: the VM stops and its system disk is made anew from the plugin's image as it is now) and `tryIt` (a
+ * fixed command run in it: `TRY_IT`).
  */
 export const Sandbox = gondolinPlugin.thing("sandbox", {
 	implements: Machine,
@@ -170,19 +180,25 @@ export const Sandbox = gondolinPlugin.thing("sandbox", {
 	state: { settings: SandboxSettings, vm: VmState },
 	methods: {
 		configure: method(obj({ settings: SettingsChange }), nul()),
+		start: method(undefined, nul()),
+		restart: method(undefined, nul()),
 		stop: method(undefined, nul()),
 		reset: method(undefined, nul()),
+		tryIt: method(undefined, TryItResult),
 	},
 	ticks: {
 		edit: {
 			label: messages.message("tickEdit"),
 			for: "people",
-			gives: ["settings", "vm", "configure", "stop", "reset"],
+			gives: ["settings", "vm", "configure", "start", "restart", "stop", "reset", "tryIt"],
 			atLeast: editor,
 		},
 	},
 	input: SandboxInput,
 });
+
+/** The command Try it runs in the VM: what the machine is, and the tools' versions. */
+export const TRY_IT = "uname -a; node -v; npm -v; python3 --version; git --version";
 
 /** A sandbox's id. */
 export type SandboxId = IdOf<typeof Sandbox>;

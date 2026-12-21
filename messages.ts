@@ -54,8 +54,17 @@ export const messages = gondolinPlugin.messages({
 		saved: "Saved. The sandbox restarts at its next use when this changed what it runs.",
 		vm: "Sandbox",
 		stopped: "Stopped",
-		preparing: "Getting the sandbox image (once)…",
-		starting: "Starting…",
+		downloading: "Downloading the sandbox image (first time, a minute or two)…",
+		building: "Building the sandbox image (first time, about a minute)…",
+		starting: "Starting the VM…",
+		start: "Start",
+		restart: "Restart",
+		tryIt: "Try it",
+		tryItHint: (command: string) => `Runs ${command} in the sandbox.`,
+		tryItExit: (code: number) => `Exit code ${code}`,
+		details: "Details",
+		useIt: (name: string) =>
+			`Use it in a session: under Where it works (or Change location… in a session), pick ${name} among the machines, then a folder in it, such as /workspace or /root.`,
 		running: "Running",
 		stop: "Stop now",
 		reset: "Reset system disk",
@@ -72,10 +81,18 @@ export const messages = gondolinPlugin.messages({
 		hostNoFolder: (path: string) => `${path} is no folder.`,
 		hostHidden: (path: string) => `${path} is or holds Pi's own data, which no sandbox may see.`,
 		noBackend:
-			"The VM can't start on this machine: see the details for what it needs (/dev/kvm on Linux, Apple silicon or QEMU on a Mac).",
-		noDaemon: "Pi has no static pi-env daemon for the sandbox: run npm install in the plugin's folder.",
-		noImage: "The sandbox image can't be downloaded or built here: see the details.",
-		startFailed: "The sandbox couldn't start.",
+			"This machine can't run the sandbox's VM (Gondolin's VM runner refused): see the details, and the plugin's README for what this system needs.",
+		noKvm: "This machine can't run VMs for Pi: give Pi's user access to /dev/kvm (add it to the kvm group), restart Pi, then press Start.",
+		noQemu:
+			"This machine runs the sandbox with QEMU, which isn't installed: install it (brew install qemu, or apt install qemu-system-arm), then press Start.",
+		noDaemon: "Pi has no pi-env daemon for the sandbox: run npm install in the plugin's folder, then press Start.",
+		noBuildTools:
+			"The sandbox image is built here once, which needs Docker or Podman, or lz4, cpio and e2fsprogs: install one of them, then press Start.",
+		noRelease: "The sandbox image isn't published for this machine yet, and only Linux can build it.",
+		noDownload: "The sandbox image couldn't be downloaded: check this machine's network, then press Start again.",
+		buildFailed: "Building the sandbox image failed: the details say why; press Start to try again.",
+		secretUnreadable: "A secret's value can't be read from Pi's vault: enter it again in the sandbox's settings.",
+		startFailed: "The sandbox couldn't start: press Start to try again; the details say what went wrong.",
 	},
 	de: {
 		kindTitle: "Gondolin-Sandbox",
@@ -131,8 +148,17 @@ export const messages = gondolinPlugin.messages({
 		saved: "Gespeichert. Die Sandbox startet bei ihrer nächsten Nutzung neu, wenn das ändert, was sie ausführt.",
 		vm: "Sandbox",
 		stopped: "Gestoppt",
-		preparing: "Das Sandbox-Image wird geholt (einmalig) …",
-		starting: "Startet …",
+		downloading: "Das Sandbox-Image wird geladen (beim ersten Mal, ein, zwei Minuten) …",
+		building: "Das Sandbox-Image wird gebaut (beim ersten Mal, etwa eine Minute) …",
+		starting: "Die VM startet …",
+		start: "Starten",
+		restart: "Neu starten",
+		tryIt: "Ausprobieren",
+		tryItHint: (command: string) => `Führt ${command} in der Sandbox aus.`,
+		tryItExit: (code: number) => `Exit-Code ${code}`,
+		details: "Details",
+		useIt: (name: string) =>
+			`In einer Sitzung nutzen: unter „Where it works“ (oder „Change location…“ in einer Sitzung) ${name} unter den Rechnern wählen, dann einen Ordner darin, etwa /workspace oder /root.`,
 		running: "Läuft",
 		stop: "Jetzt stoppen",
 		reset: "Systemfestplatte zurücksetzen",
@@ -150,9 +176,22 @@ export const messages = gondolinPlugin.messages({
 		hostNoFolder: (path: string) => `${path} ist kein Ordner.`,
 		hostHidden: (path: string) => `${path} ist oder enthält Pis eigene Daten, die keine Sandbox sehen darf.`,
 		noBackend:
-			"Die VM kann auf diesem Rechner nicht starten: Die Details sagen, was fehlt (/dev/kvm unter Linux, Apple Silicon oder QEMU auf einem Mac).",
-		noDaemon: "Pi hat keinen statischen pi-env-Daemon für die Sandbox: führe npm install im Ordner des Plugins aus.",
-		noImage: "Das Sandbox-Image kann hier weder geladen noch gebaut werden: siehe die Details.",
-		startFailed: "Die Sandbox konnte nicht starten.",
+			"Dieser Rechner kann die VM der Sandbox nicht ausführen (Gondolins VM-Runner lehnte ab): siehe die Details und die README des Plugins.",
+		noKvm: "Dieser Rechner kann für Pi keine VMs ausführen: gib Pis Benutzer Zugriff auf /dev/kvm (Gruppe kvm), starte Pi neu und drücke dann Starten.",
+		noQemu:
+			"Dieser Rechner führt die Sandbox mit QEMU aus, das nicht installiert ist: installiere es (brew install qemu oder apt install qemu-system-arm) und drücke dann Starten.",
+		noDaemon:
+			"Pi hat keinen pi-env-Daemon für die Sandbox: führe npm install im Ordner des Plugins aus und drücke dann Starten.",
+		noBuildTools:
+			"Das Sandbox-Image wird hier einmal gebaut, wofür Docker oder Podman oder lz4, cpio und e2fsprogs nötig sind: installiere eines davon und drücke dann Starten.",
+		noRelease: "Das Sandbox-Image ist für diesen Rechner noch nicht veröffentlicht, und nur Linux kann es bauen.",
+		noDownload:
+			"Das Sandbox-Image konnte nicht geladen werden: prüfe das Netzwerk dieses Rechners und drücke dann erneut Starten.",
+		buildFailed:
+			"Das Bauen des Sandbox-Images schlug fehl: die Details sagen warum; drücke Starten, um es erneut zu versuchen.",
+		secretUnreadable:
+			"Ein Geheimnis kann nicht aus Pis Tresor gelesen werden: gib es in den Einstellungen der Sandbox erneut ein.",
+		startFailed:
+			"Die Sandbox konnte nicht starten: drücke Starten, um es erneut zu versuchen; die Details sagen, was schiefging.",
 	},
 });

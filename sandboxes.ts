@@ -51,8 +51,8 @@ export type SandboxesOptions = {
 	readonly root: string;
 	/** The VM backend for this machine (`backend.ts`): refused at a start while it says what is missing. */
 	readonly backend: () => Backend;
-	/** The guest image: its build id, fetched or built first when missing (`onFetch` told then). */
-	readonly image: { ensure(onFetch?: () => void): Promise<string> };
+	/** The guest image: its build id, downloaded or built first when missing (`onFetch` told which). */
+	readonly image: { ensure(onFetch?: (how: "downloading" | "building") => void): Promise<string> };
 	/** The host folder holding pi-env's daemon as `pi-env`, staged for the guest (`stagedDaemon`). */
 	readonly daemonFolder: () => Promise<string>;
 	/** Told each change of a sandbox's VM state. */
@@ -130,6 +130,39 @@ export class Sandboxes {
 		const vm = await abortable(running.started, signal);
 		if (running.stopping) throw new Error("gondolin: the sandbox is stopping");
 		return this.#channel(sandbox, running, vm, token, events);
+	}
+
+	/** Starts sandbox `sandbox`'s VM with `spec()` unless it runs, and waits until it does (rejects when it can't). */
+	async start(sandbox: string, spec: () => Promise<StartSpec>): Promise<void> {
+		if (this.#closed) throw new Error("gondolin: the sandboxes are closed");
+		await (await this.#runningOf(sandbox, spec)).started;
+	}
+
+	/**
+	 * Runs `command` (a shell line) in sandbox `sandbox`'s VM, started with `spec()` when it isn't running, for at most
+	 * 30 s: its exit code and output (stdout, then stderr, cut at 8 KiB).
+	 */
+	async run(
+		sandbox: string,
+		spec: () => Promise<StartSpec>,
+		command: string,
+	): Promise<{ readonly exitCode: number; readonly output: string }> {
+		if (this.#closed) throw new Error("gondolin: the sandboxes are closed");
+		const running = await this.#runningOf(sandbox, spec);
+		const vm = await running.started;
+		const abort = new AbortController();
+		const timer = setTimeout(() => abort.abort(), 30_000);
+		try {
+			const result = await vm.exec(["/bin/bash", "-lc", command], {
+				cwd: "/root",
+				env: DAEMON_ENV,
+				signal: abort.signal,
+			});
+			const output = `${result.stdout}${result.stderr}`;
+			return { exitCode: result.exitCode, output: output.length > 8192 ? `${output.slice(0, 8192)}\n…` : output };
+		} finally {
+			clearTimeout(timer);
+		}
 	}
 
 	/** Stops sandbox `sandbox`'s VM, if it runs, with `problem` as its state's (`null`: stopped by plan). */
@@ -226,8 +259,8 @@ export class Sandboxes {
 		const backend = this.#options.backend();
 		if (backend.problem !== undefined) throw new Error(`gondolin: ${backend.problem}`);
 		await mkdir(this.#folder(sandbox), { recursive: true, mode: 0o700 });
-		const image = await this.#options.image.ensure(() =>
-			this.#options.onState(sandbox, { phase: "preparing", since: this.#now(), problem: null }),
+		const image = await this.#options.image.ensure((how) =>
+			this.#options.onState(sandbox, { phase: how, since: this.#now(), problem: null }),
 		);
 		this.#options.onState(sandbox, { phase: "starting", since: this.#now(), problem: null });
 		const disk = await this.#diskFor(sandbox, settings, image, backend.vmm);

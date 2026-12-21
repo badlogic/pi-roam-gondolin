@@ -102,7 +102,7 @@ it("takes no image of another architecture for its own", async () => {
 
 it("downloads, checks and imports the pinned release, and tags it", async () => {
 	const { builder, imported, there } = store();
-	let told = false;
+	let told: string | undefined;
 	const image = new SandboxImage({
 		builder,
 		work,
@@ -112,12 +112,12 @@ it("downloads, checks and imports the pinned release, and tags it", async () => 
 		releases: { ...IMAGE_RELEASES, aarch64: release },
 	});
 	assert.equal(
-		await image.ensure(() => {
-			told = true;
+		await image.ensure((how) => {
+			told = how;
 		}),
 		"test-build",
 	);
-	assert.ok(told);
+	assert.equal(told, "downloading");
 	assert.equal(imported.length, 1);
 	assert.equal(there[IMAGE_TAG], "test-build");
 });

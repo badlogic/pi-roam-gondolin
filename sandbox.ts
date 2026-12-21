@@ -28,7 +28,7 @@ import { Sandbox, type SandboxId, type SettingsChange } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { GondolinRuntime } from "./runtime.ts";
 import { keptSettings, sameVm } from "./settings.ts";
-import { GondolinStore } from "./store.ts";
+import { GondolinStore, settingsOf } from "./store.ts";
 
 /** Serves the sandbox kind on `host`. */
 export function serveSandbox(host: FacetHost<PiRoamPrincipal>): void {
@@ -47,19 +47,30 @@ export function serveSandbox(host: FacetHost<PiRoamPrincipal>): void {
 				vm: () => self.derive([vm], ([value]) => value),
 				configure: async ({ settings: wanted }, ctx) => {
 					await usesThisDevice(caller, workspace, ctx);
-					const before = await store.settings.get(thing, ctx);
+					const before = await settingsOf(store, thing, ctx);
 					const { changed } = await keep(thing, wanted, caller, ctx);
-					const after = await store.settings.get(thing, ctx);
-					if (before === undefined || after === undefined || changed || !sameVm(before, after)) {
+					const after = await settingsOf(store, thing, ctx);
+					if (changed || !sameVm(before, after)) {
 						await runtime.stop({ sandbox: thing }, ctx);
 						await reconnectMachine(thing, ctx);
 					}
+					return null;
+				},
+				start: async (ctx) => {
+					await runtime.start({ sandbox: thing }, ctx);
+					return null;
+				},
+				restart: async (ctx) => {
+					await runtime.stop({ sandbox: thing }, ctx);
+					await reconnectMachine(thing, ctx);
+					await runtime.start({ sandbox: thing }, ctx);
 					return null;
 				},
 				stop: async (ctx) => {
 					await runtime.stop({ sandbox: thing }, ctx);
 					return null;
 				},
+				tryIt: (ctx) => runtime.tryIt({ sandbox: thing }, ctx),
 				reset: async (ctx) => {
 					await usesThisDevice(caller, workspace, ctx);
 					await runtime.reset({ sandbox: thing }, ctx);

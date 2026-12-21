@@ -12,3 +12,9 @@
   Node.js 24 with npm, Python 3.12 with pip, venv and uv, and more; downloaded pinned per architecture, or built on
   Linux; `npm run build:image` builds its releases.
 - The VM backend chosen per system: krun on Linux x86_64 (KVM) and Apple silicon, QEMU on Linux arm64 and Intel Macs.
+- Settings: Start, Restart, Stop now, Try it (a command run in the VM, its output shown), the VM's progress in words
+  (downloading or building the image, starting, running), failures in plain words with what to do.
+
+### Fixed
+
+- A sandbox made with the default settings didn't start ("no sandbox"): its settings document holds no value then.

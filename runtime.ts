@@ -14,6 +14,7 @@ import {
 	type Context,
 	type Ctx,
 	type FacetHost,
+	invalid,
 	isChordError,
 	lit,
 	type MessageData,
@@ -35,7 +36,7 @@ import { givesTo, piEnvDaemons, ServerRuntime } from "@earendil-works/pi-roam/v1
 import { machineAvailable } from "@earendil-works/pi-roam/v1/server/environments";
 import { Secrets, withSecret } from "@earendil-works/pi-roam/v1/server/secrets";
 import { backendOf, THIS_HOST } from "./backend.ts";
-import { Sandbox, SandboxId, SettingsChange } from "./contract.ts";
+import { Sandbox, SandboxId, SettingsChange, TRY_IT, TryItResult } from "./contract.ts";
 import { findDaemon, type GuestArch, stagedDaemon } from "./daemon.ts";
 import { guestArchOf, IMAGE_BASE_URL, IMAGE_RELEASES, SandboxImage } from "./image.ts";
 import { messages } from "./messages.ts";
@@ -44,7 +45,7 @@ import { gondolinPlugin } from "./plugin.ts";
 import { type OpenChannel, Relay, type Ticketed } from "./relay.ts";
 import { Sandboxes, type StartSpec } from "./sandboxes.ts";
 import { checkedMounts, normalSettings } from "./settings.ts";
-import { GondolinStore } from "./store.ts";
+import { GondolinStore, settingsOf } from "./store.ts";
 
 /** Who holds a sandbox's target: the server itself (its connector), or a session's agent working in a workspace. */
 const Holder = union([
@@ -70,6 +71,10 @@ export const GondolinRuntime = gondolinPlugin.local("runtime", {
 		take: method(obj({ person: str(), handle: str() }), union([str(), nul()])),
 		/** Gets the image ready in the background (a new sandbox's first start then needn't wait for it). */
 		prepare: method(),
+		/** Starts sandbox `sandbox`'s VM unless it runs; answers once it runs (refused, in words, when it can't). */
+		start: method(obj({ sandbox: SandboxId })),
+		/** Runs Try it's command (`TRY_IT`) in sandbox `sandbox`'s VM, started first when it isn't running. */
+		tryIt: method(obj({ sandbox: SandboxId }), TryItResult),
 		/** Stops sandbox `sandbox`'s VM (its next use starts it again). */
 		stop: method(obj({ sandbox: SandboxId })),
 		/** Stops sandbox `sandbox`'s VM and removes its system disk. */
@@ -122,8 +127,8 @@ export function serveRuntime(host: FacetHost<PiRoamPrincipal>): void {
 		const vault = self.get(Secrets, {});
 		const spec = async (sandbox: SandboxId): Promise<StartSpec> => {
 			const ctx = await live.promise;
-			const settings = await store.settings.get(sandbox, ctx);
-			if (settings === undefined) throw new Error(`gondolin: no sandbox ${sandbox}`);
+			// The defaults while no setting differs from them (a document holds no value then).
+			const settings = await settingsOf(store, sandbox, ctx);
 			const mounts = await checkedMounts(settings, await hidden());
 			// The values, for this start only: read from the vault, handed to Gondolin's policy, never kept here.
 			const kept = (await store.tokens.get(sandbox, ctx))?.tokens ?? [];
@@ -269,6 +274,21 @@ export function serveRuntime(host: FacetHost<PiRoamPrincipal>): void {
 				void image.ensure().catch(() => {});
 				return null;
 			},
+			start: async ({ sandbox }) => {
+				try {
+					await sandboxes.value.start(sandbox, () => spec(sandbox));
+				} catch (error) {
+					throw refusal(error);
+				}
+				return null;
+			},
+			tryIt: async ({ sandbox }) => {
+				try {
+					return { command: TRY_IT, ...(await sandboxes.value.run(sandbox, () => spec(sandbox), TRY_IT)) };
+				} catch (error) {
+					throw refusal(error);
+				}
+			},
 			stop: async ({ sandbox }) => {
 				await sandboxes.value.stop(sandbox);
 				return null;
@@ -304,6 +324,13 @@ function pluginFolder(): string | undefined {
 	}
 }
 
+/** `error` as a refusal its caller reads in words (`problemOf`'s), its own words as the details. */
+function refusal(error: unknown): Error {
+	if (isChordError(error)) return error;
+	const problem = problemOf(error);
+	return invalid("args", problem.details, { message: problem.message });
+}
+
 /** The problem `error` is, for a sandbox's VM state: its own message where it has one, its words as the details. */
 export function problemOf(error: unknown): Problem {
 	const text = error instanceof Error ? error.message : String(error);
@@ -315,9 +342,15 @@ export function problemOf(error: unknown): Problem {
 
 /** The plain words for a failure whose own words are `text`. */
 function messageOf(text: string): MessageData {
-	if (/dev\/kvm|krun|QEMU binary|qemu-system/i.test(text)) return messages.message("noBackend");
+	if (/dev\/kvm|kvm group/i.test(text)) return messages.message("noKvm");
+	if (/brew install qemu|qemu-system|QEMU binary/i.test(text)) return messages.message("noQemu");
+	if (/Hypervisor|entitlement|krun runner/i.test(text)) return messages.message("noBackend");
 	if (/statically linked pi-env/.test(text)) return messages.message("noDaemon");
-	if (/kvm|Hypervisor|QEMU/i.test(text)) return messages.message("noBackend");
-	if (/sandbox image|image|registry|build id/i.test(text)) return messages.message("noImage");
+	if (/needs lz4, cpio and mke2fs/.test(text)) return messages.message("noBuildTools");
+	if (/isn't published yet/.test(text)) return messages.message("noRelease");
+	if (/answered \d+|SHA-256|pinned|fetch failed|ENOTFOUND|ECONNREFUSED/.test(text))
+		return messages.message("noDownload");
+	if (/image's build failed/.test(text)) return messages.message("buildFailed");
+	if (/vault|secret/i.test(text)) return messages.message("secretUnreadable");
 	return messages.message("startFailed");
 }

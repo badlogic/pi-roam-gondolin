@@ -48,6 +48,14 @@ Refused: guest folders `/`, `/proc`, `/sys`, `/dev`, `/run`, `/data`, `/etc/gond
 folder in the sandbox twice; a secret named like the guest's own variables (`HOME`, `PATH`, …, `GONDOLIN_*`) or
 twice. Host folders are checked again at each VM start.
 
+## Starting it and trying it
+
+Settings shows the VM's state in words: Stopped, Downloading or Building the sandbox image (the first time on a
+machine), Starting the VM, Running; a failure in plain words with what to do, its own words under Details. Start
+starts it now (else the first use does), Restart and Stop now stop it, Try it runs `uname -a; node -v; npm -v; python3
+--version; git --version` in it and shows the output. Once it runs, Settings says how to use it: under Where it works
+(or Change location… in a session), pick the sandbox among the machines, then a folder in it.
+
 ## The image
 
 One image, the plugin's own: Gondolin's Alpine Linux 3.23 build with bash, coreutils and the usual command line

@@ -181,18 +181,26 @@ export class SandboxImage {
 		}
 	}
 
-	/** The image's build id, downloaded or built first when it isn't in the store (`onFetch` told before). */
-	async ensure(onFetch?: () => void): Promise<string> {
+	/**
+	 * The image's build id, downloaded or built first when it isn't in the store (`onFetch` told which, before; also a
+	 * caller joining a fetch under way).
+	 */
+	async ensure(onFetch?: (how: "downloading" | "building") => void): Promise<string> {
 		const there = this.ready();
 		if (there !== undefined) return there;
-		this.#getting ??= this.#get(onFetch).finally(() => {
+		onFetch?.(this.#how());
+		this.#getting ??= this.#get().finally(() => {
 			this.#getting = undefined;
 		});
 		return this.#getting;
 	}
 
-	async #get(onFetch: (() => void) | undefined): Promise<string> {
-		onFetch?.();
+	/** How a missing image is got here: downloaded where a release is published, else built. */
+	#how(): "downloading" | "building" {
+		return this.#sources.baseUrl === "" ? "building" : "downloading";
+	}
+
+	async #get(): Promise<string> {
 		const { baseUrl, platform, arch } = this.#sources;
 		const folder = join(this.#sources.work, `image-${process.pid}-${Date.now()}`);
 		// Made here, so a container's root-owned files lie in a folder of ours (removable).

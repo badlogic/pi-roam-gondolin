@@ -1,7 +1,16 @@
 // The sandboxes' data on the server: each sandbox's settings and its secrets' tokens in Pi's vault (kept), and its VM's state as the server last saw it (in
 // memory: a server that starts has every VM stopped). Keyed by the sandbox's id.
 
-import { arr, type FacetHost, keyed, method, obj, type PiRoamPrincipal, str } from "@earendil-works/pi-roam/v1";
+import {
+	arr,
+	type Context,
+	type FacetHost,
+	keyed,
+	method,
+	obj,
+	type PiRoamPrincipal,
+	str,
+} from "@earendil-works/pi-roam/v1";
 import { DEFAULT_SETTINGS, SandboxId, SandboxSettings, SecretName, VmState } from "./contract.ts";
 import { gondolinPlugin } from "./plugin.ts";
 
@@ -52,19 +61,34 @@ const STOPPED: VmState = { phase: "stopped", since: 0, problem: null };
 /** Each sandbox's VM state, in memory. */
 const Vms = gondolinPlugin.document("vms", {
 	schema: VmState,
-	// Version 2 adds the phase `preparing`: every value version 1 held is one of version 2.
-	version: 2,
-	migrate: (old) => old as VmState,
+	// Version 3 tells downloading and building the image apart (version 2's `preparing`); version 1's phases are kept.
+	version: 3,
+	migrate: (old) => {
+		const v2 = old as Omit<VmState, "phase"> & { readonly phase: string };
+		return { ...v2, phase: v2.phase === "preparing" ? "starting" : (v2.phase as VmState["phase"]) };
+	},
 	keyed: true,
 	initial: () => structuredClone(STOPPED),
 });
+
+/** Sandbox `sandbox`'s settings as kept: the defaults while none differ (the document holds no value then). */
+export async function settingsOf(
+	store: { readonly settings: { get(key: string, context: Context): Promise<SandboxSettings | undefined> } },
+	sandbox: string,
+	context: Context,
+): Promise<SandboxSettings> {
+	return (await store.settings.get(sandbox, context)) ?? structuredClone(DEFAULT_SETTINGS);
+}
 
 /** The sandboxes' data and its writes. */
 export const GondolinStore = gondolinPlugin.local("store", {
 	version: 1,
 	params: {},
 	members: {
-		/** Sandbox `key`'s settings: `get` answers `undefined` until it is made, `at` the defaults. */
+		/**
+		 * Sandbox `key`'s settings: `at` answers the defaults until they differ; `get` answers `undefined` then (a
+		 * change to the defaults writes nothing), so read `settingsOf`.
+		 */
 		settings: keyed(SandboxSettings),
 		/** Sandbox `key`'s VM state. */
 		vms: keyed(VmState),

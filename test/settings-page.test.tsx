@@ -23,6 +23,7 @@ afterEach(() => page?.close(context));
 /** The page with the sandbox in Pi, the reader holding Edit, its settings and VM as given. */
 async function opened(settings: SandboxSettings, vm: VmState): Promise<PageStandIns> {
 	const kept = standInValue(settings);
+	const vmState = standInValue(vm);
 	staged = [];
 	page = await pageStandIns(
 		{
@@ -39,11 +40,17 @@ async function opened(settings: SandboxSettings, vm: VmState): Promise<PageStand
 				standIn(Sandbox, ({ self }) => ({
 					status: standInValue<"ready" | "unavailable">("ready").watch(self),
 					settings: () => kept.watch(self),
-					vm: () => standInValue(vm).watch(self),
+					vm: () => vmState.watch(self),
 					configure: async ({ settings: next }) => {
 						kept.set({ ...next, secrets: next.secrets.map(({ name, hosts }) => ({ name, hosts })) });
 						return null;
 					},
+					start: async () => {
+						vmState.set({ phase: "running", since: 2, problem: null });
+						return null;
+					},
+					restart: async () => null,
+					tryIt: async () => ({ command: "uname -a", exitCode: 0, output: "Linux sandbox\nv24.24.0\n" }),
 					stop: async () => null,
 					reset: async () => null,
 				})),
@@ -153,4 +160,26 @@ it("stops the VM", async () => {
 	const on = await opened(DEFAULT_SETTINGS, RUNNING);
 	await on.user.click(await on.screen.findByRole("button", { name: "Stop now" }));
 	await waitFor(() => assert.ok(on.log.calls.some(({ method }) => method === "stop")));
+});
+
+it("starts the VM, says how to use it, and shows what Try it printed", async () => {
+	const stopped: VmState = {
+		phase: "stopped",
+		since: 1,
+		problem: {
+			message: { namespace: "badlogic.gondolin", key: "startFailed", params: [] },
+			details: "gondolin: raw words",
+		},
+	};
+	const on = await opened(DEFAULT_SETTINGS, stopped);
+	await on.screen.findByText(/couldn't start: press Start/);
+	// The raw words are under Details only.
+	assert.equal(document.querySelector("[data-gondolin-problem] details")?.hasAttribute("open"), false);
+	await on.user.click(await on.screen.findByRole("button", { name: "Start" }));
+	await on.screen.findByText("Running");
+	await on.screen.findByText(/pick Box among the machines/);
+	await on.user.click(await on.screen.findByRole("button", { name: "Try it" }));
+	await waitFor(() => assert.match(document.querySelector("[data-gondolin-output]")?.textContent ?? "", /v24\.24\.0/));
+	await on.screen.findByText("Exit code 0");
+	assert.deepEqual(on.errors, []);
 });
