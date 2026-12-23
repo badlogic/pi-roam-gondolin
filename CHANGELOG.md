@@ -7,6 +7,12 @@
   what it links in only with Work on This device where the agents are. They keep, re-host or drop secrets, never add
   a value. The kind's version 2.
 
+### Changed
+
+- Pi Roam 1.11 from npm: a development dependency (1.11.0) and the peer `^1.11.0`; pi-env 1.11.0, whose static daemon
+  has `pi-env http`, which a machine's HTTP requests (the `mcp.json` servers named by URL) need. The
+  `dev:pi-roam` script for a local Pi Roam release is gone.
+
 ## [0.1.0]
 
 First release. The image's tarballs are the assets of release v0.1.0.

@@ -1,4 +1,2 @@
 node_modules/
-# Pins this machine's local Pi Roam release tarballs until Pi Roam is on npm.
-package-lock.json
 image-releases/

@@ -7,8 +7,9 @@ as placeholders. A session's coding tools, terminals and Files work in it as the
 
 ## Install
 
-Pi Roam isn't on npm yet. Into a running Pi: **Add plugin** on the Plugins page with this repository's address
-(`https://github.com/badlogic/pi-roam-gondolin`), or from a terminal on the Pi's machine:
+Needs Pi Roam 1.11 or newer (`@earendil-works/pi-roam` on npm). Into a running Pi: **Add plugin** on the Plugins
+page with this repository's address (`https://github.com/badlogic/pi-roam-gondolin`), or from a terminal on the Pi's
+machine:
 
 ```sh
 pi-roam plugin install https://github.com/badlogic/pi-roam-gondolin
@@ -16,7 +17,7 @@ pi-roam plugin install https://github.com/badlogic/pi-roam-gondolin
 
 Pi Roam installs its dependencies (`npm install --omit=dev`): Gondolin (`@earendil-works/gondolin` 0.15.0, with its
 platform packages: the daemon `gondolind` and, on Linux x86_64 and Apple silicon, the krun runner) and pi-env's
-published daemons (`@earendil-works/pi-env` 1.10.0, for the static Linux daemon that runs in the guest). Gondolin is
+published daemons (`@earendil-works/pi-env` 1.11.0, for the static Linux daemon that runs in the guest). Gondolin is
 loaded as it is installed (`chord.external`), not bundled. See "Requirements" for what the machine needs.
 
 ## Setting one up
@@ -163,24 +164,18 @@ The guest runs pi-env's daemon for Linux, statically linked (Alpine has no glibc
 
 ## Limits
 
-- **HTTP requests from the sandbox as a machine** (a machine's `fetch`: the `mcp.json` servers named by URL, when a
-  session works in the sandbox) fail with "The pi-env daemon cannot start pi-env http; update it": they need a pi-env
-  daemon with `pi-env http` (it reports its own path in `hello`), newer than the published 1.10.0 one the guest runs.
-  They work once Pi Roam ships a newer static pi-env. The agents' commands, files and terminals don't depend on it.
 - A crash of Pi's server stops its VMs at once (Gondolin's daemon exits with its controller): what the guest had not
   flushed may be lost; its journal keeps the disk consistent.
 - An Apply of this plugin restarts every running sandbox's VM.
 
 ## Develop
 
-Pi Roam isn't on npm yet, so `package.json` names it only as a peer: Pi Roam's own install of this plugin
-(`npm install --omit=dev`) needs nothing but npm. To check and test it, add Pi Roam from a local release of a Pi Roam
-checkout (Pi Roam's `docs/writing-plugins.md`, "Before Pi Roam is on npm", shows how to make one):
+Pi Roam is a development dependency from npm (`@earendil-works/pi-roam` 1.11.0, its types, `pi-roam plugin check`
+and the test loaders) and a peer (`^1.11.0`): Pi Roam's own install of this plugin (`npm install --omit=dev`) leaves it
+out and uses the running Pi's.
 
 ```sh
-npm run release:roam:local -- --out ~/pi-roam-release --skip-test   # in the Pi Roam checkout
 npm install --ignore-scripts
-npm run dev:pi-roam -- ~/pi-roam-release   # its tarballs, installed without saving (again after a plain npm install)
 npm run format
 npm run check
 npm test          # unit tests; with /dev/kvm also the VM and end-to-end tests (GONDOLIN_TESTS=0 skips those)

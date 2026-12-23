@@ -18,14 +18,15 @@
 		"node": ">=26.15.1"
 	},
 	"peerDependencies": {
-		"@earendil-works/pi-roam": "^1.10.0"
+		"@earendil-works/pi-roam": "^1.11.0"
 	},
 	"dependencies": {
 		"@earendil-works/gondolin": "0.15.0",
-		"@earendil-works/pi-env": "1.10.0"
+		"@earendil-works/pi-env": "1.11.0"
 	},
 	"devDependencies": {
 		"@biomejs/biome": "2.3.5",
+		"@earendil-works/pi-roam": "1.11.0",
 		"@testing-library/dom": "10.4.2",
 		"@testing-library/user-event": "14.6.14",
 		"@types/node": "22.19.19",
@@ -37,8 +38,7 @@
 		"check": "tsc -p . && biome check --error-on-warnings . && pi-roam plugin check .",
 		"test": "node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=120000 \"test/*.test.ts\"",
 		"test:page": "node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/page --test --test-timeout=120000 --test-force-exit \"test/*.test.tsx\"",
-		"build:image": "node --disable-warning=ExperimentalWarning scripts/build-image.ts",
-		"dev:pi-roam": "node scripts/dev-pi-roam.mjs"
+		"build:image": "node --disable-warning=ExperimentalWarning scripts/build-image.ts"
 	},
 	"chord": {
 		"external": [
