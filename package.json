@@ -1,11 +1,15 @@
 {
 	"name": "badlogic-gondolin",
 	"version": "0.1.0",
-	"description": "Gondolin sandboxes as Pi Roam machines: a session's agents work in a Linux micro-VM on This device.",
+	"description": "Gondolin sandboxes as machines: sessions' agents work inside a local Linux micro-VM, with the folders and network hosts you allow.",
+	"keywords": [
+		"pi-roam-plugin"
+	],
+	"license": "MIT",
 	"type": "module",
 	"repository": {
 		"type": "git",
-		"url": "https://github.com/badlogic/pi-roam-gondolin.git"
+		"url": "git+https://github.com/badlogic/pi-roam-gondolin.git"
 	},
 	"exports": {
 		"./contract": "./contract.ts"
