@@ -2,6 +2,7 @@
 // on the machine Pi's server runs on (This device), with the host folders it links in, its secrets and the network
 // hosts it may reach. Its settings are Edit's (people, Editor); making one, changing its settings and resetting it also
 // need Use of This device at the place, since its folders are This device's (the server checks: the machine rule).
+// And the sandbox tools (`badlogic.gondolin.tools`): the set a place's agents get the tools over sandboxes from.
 // Data only: every facet imports it.
 
 import {
@@ -22,6 +23,7 @@ import {
 	union,
 } from "@earendil-works/pi-roam/v1";
 import { Machine } from "@earendil-works/pi-roam/v1/environments";
+import { toolSwitches } from "@earendil-works/pi-roam/v1/harness";
 import { messages } from "./messages.ts";
 import { gondolinPlugin } from "./plugin.ts";
 
@@ -203,7 +205,8 @@ const SandboxV1 = gondolinPlugin.thing("sandbox", {
  * that only work in a sandbox neither read nor change it. Inspect (agents): its settings and its VM's state. Manage
  * (agents): what Edit gives people; `configure` and `reset` also need Work on This device where the agents are (the
  * machine rule, checked on the server, as Use is for people). Agents also make one at Admin of the place (with Work on
- * This device there), never with a secret's value: values come from people.
+ * This device there), never with a secret's value: values come from people. Disabling, moving or deleting one
+ * asks the same of them (`placeAtLeast`).
  */
 export const Sandbox = SandboxV1.evolve(
 	(e) =>
@@ -215,8 +218,24 @@ export const Sandbox = SandboxV1.evolve(
 		for: { inspect: "agents", manage: "agents" },
 		atLeast: { inspect: admin, manage: admin },
 		make: { atLeast: { people: editor, agents: admin } },
+		placeAtLeast: { people: editor, agents: admin },
 	},
 );
+
+/**
+ * The switches of the agents' tools over sandboxes, in the order Settings shows them: running one, then setting one up.
+ * Each is the last part of its tool's name (`badlogic__gondolin__sandbox__try_it`).
+ */
+export const SANDBOX_SWITCHES = ["start", "stop", "restart", "reset", "try_it", "config", "configure", "make"] as const;
+
+/**
+ * The sandbox tools: which of the tools over sandboxes a place's agents have, a switch per tool, one set in Pi with every
+ * tool on. What they may do with a sandbox stays the sandbox's: its Inspect and Manage.
+ */
+export const SandboxToolsKind = gondolinPlugin.thing("tools", toolSwitches(SANDBOX_SWITCHES, "Sandbox tools"));
+
+/** A sandbox tools thing's id. */
+export type SandboxToolsId = IdOf<typeof SandboxToolsKind>;
 
 /** The command Try it runs in the VM: what the machine is, and the tools' versions. */
 export const TRY_IT = "uname -a; node -v; npm -v; python3 --version; git --version";

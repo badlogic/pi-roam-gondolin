@@ -12,10 +12,13 @@ import { fileURLToPath } from "node:url";
 import type { Ctx } from "@earendil-works/pi-roam/v1";
 import {
 	BACKGROUND_CONTEXT as context,
+	type KindName,
 	NO_TIME,
 	type Party,
 	type PiRoamPrincipal,
 	sessionOf,
+	type ThingId,
+	until,
 	Workspace,
 	type WorkspaceId,
 	withTicks,
@@ -33,9 +36,10 @@ import {
 	testHarness,
 	testServer,
 	thingsStore,
+	within,
 } from "@earendil-works/pi-roam/v1/testing";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-roam/v1/worker";
-import { DEFAULT_SETTINGS, Sandbox, type SandboxId } from "../contract.ts";
+import { DEFAULT_SETTINGS, Sandbox, type SandboxId, SandboxToolsKind } from "../contract.ts";
 import { SecretDrafts } from "../own.ts";
 import { mirrored } from "./mirror.ts";
 
@@ -69,8 +73,8 @@ describe(
 			owner = await machineOwner(t, context);
 			pi = await t.host.root(async (ctx) => (await ctx.get(Things, {})).pi({}, ctx), context);
 			store = await thingsStore(t.host, context);
-			store = await thingsStore(t.host, context);
-			h = await testHarness(t, { plugins: [mirror.dir, builtInPlugin("environments")] }, context);
+			// The secret goes into Pi's vault, which is seeded a moment after the start.
+			await seeded("pi.secrets.file" as KindName);
 			const handle = await as(
 				owner,
 				async (ctx) => (await (await ctx.get(SecretDrafts, {})).stage({ value: "s3cret-value" }, ctx)).handle,
@@ -85,6 +89,12 @@ describe(
 				return made.thing as SandboxId;
 			});
 			h = await testHarness(t, { plugins: [mirror.dir, builtInPlugin("environments")] }, context);
+			// The tools come from the sandbox tools seeded in Pi, which the session's worker holds a moment later.
+			await h.held(
+				await seeded(SandboxToolsKind.name),
+				({ granted }) => granted.has("use"),
+				within("the sandbox tools held", context),
+			);
 		});
 		after(async () => {
 			try {
@@ -97,6 +107,12 @@ describe(
 				}
 			}
 		});
+
+		/** The thing of `kind` seeded in Pi, once it is there. */
+		async function seeded(kind: KindName): Promise<ThingId> {
+			const { thing } = await t.host.get(OneThing, { kind }, context);
+			return (await until(thing, (id) => id !== "", within(kind, context))) as ThingId;
+		}
 
 		/** Runs `fn` as `who`, over a link signed in as them. */
 		async function as<T>(who: PagePerson, fn: (ctx: Ctx<PiRoamPrincipal>) => Promise<T>): Promise<T> {

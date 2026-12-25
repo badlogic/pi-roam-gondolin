@@ -1,10 +1,10 @@
-// The sandbox kind's tools for a session's agents (target §6): read one (`config`: Inspect), make one, change its
-// settings, start, stop, restart, reset it and run Try it (Manage); both ticks at Admin, an elevation, so agents that
-// only work in a sandbox get nothing of these. Making one, changing its
-// settings and resetting it also need Work on This device where the agents are, checked on the server (the machine
-// rule, as Use is for people): a sandbox links This device's folders. Agents never hand Pi a secret's value: they keep
-// a sandbox's secrets (their hosts may change) or drop them; a person adds one in Settings. Nothing is held for these
-// tools: each opens the sandbox for its call.
+// The agents' tools over sandboxes, given through the sandbox tools in effect, each while its switch is on
+// (`switchedTools`), named under the sandbox kind: read one (`config`: Inspect), make one, change its settings, start,
+// stop, restart, reset it and run Try it (Manage); both ticks at Admin, an elevation, so agents that only work in a
+// sandbox may do nothing with these. Making one, changing its settings and resetting it also need Work on This device
+// where the agents are, checked on the server (the machine rule, as Use is for people): a sandbox links This device's
+// folders. Agents never hand Pi a secret's value: they keep a sandbox's secrets (their hosts may change) or drop them; a
+// person adds one in Settings. Nothing is held for these tools: each opens the sandbox for its call.
 
 import {
 	agentKind,
@@ -25,9 +25,9 @@ import {
 import { chord } from "@earendil-works/pi-roam/v1/worker";
 import {
 	answered,
+	type CodeModeTool,
 	defineTool,
 	getThingWith,
-	type KindToolsDeclaration,
 	MAKER_NOTE,
 	makeAsAgents,
 	type SessionObjects,
@@ -123,21 +123,29 @@ const SandboxInfo = obj({
 	manage: described(bool(), "Whether you may manage it now (`configure`, `start`, `stop`, ...: Admin)."),
 });
 
-/** The sandbox kind's tools for the agents, as `thingTools` takes them. */
-export const AGENT_TOOLS: KindToolsDeclaration = {
+/**
+ * The tools' namespace: the sandbox kind's agent form, with its one line in every request. Its instructions hold only
+ * what every tool of it needs, a tool's own rules being in its description, gone with it while its switch is off.
+ */
+export const SANDBOXES = {
+	name: agentKind(Sandbox.name),
 	description:
 		"Gondolin sandboxes: Linux VMs on This device that sessions work in, with the folders, secrets and hosts allowed.",
 	instructions:
-		"A sandbox is a machine: work in it by moving your session there (pi__sessions__session__configure with " +
-		"`location: { machine, folder }`). These tools read and set one up. Secrets' values come from people only: you " +
-		"keep or drop a secret, a person adds one in the sandbox's Settings.",
-	tools: ({ here }) => [make(here), config(), configure(), start(), stop(), restart(), reset(), tryIt()],
+		"A sandbox is a machine: a session works in it once its location is the sandbox and a folder in it. These tools " +
+		"read and set one up. Secrets' values come from people only: you keep or drop a secret, a person adds one in the " +
+		"sandbox's Settings.",
 };
+
+/** The agents' tools over sandboxes. */
+export function sandboxTools({ here }: SessionObjects): readonly CodeModeTool[] {
+	return [start(), stop(), restart(), reset(), tryIt(), config(), configure(), make(here)];
+}
 
 /** `make`: a sandbox at a place, with the settings given and the defaults for the rest, without secrets. */
 function make(here: SessionObjects["here"]) {
 	return defineTool({
-		name: "make",
+		name: agentTool(Sandbox.name, "make"),
 		description:
 			`Makes a Gondolin sandbox in your session, or in a place (${WORKSPACE_FROM}), ${MANAGE_NOTE.toLowerCase()} ` +
 			`${DEVICE_NOTE}. Settings left out are the defaults: no folders, the default hosts (package registries, ` +
@@ -160,7 +168,7 @@ function make(here: SessionObjects["here"]) {
 /** `config`: a sandbox's settings and its VM's state. */
 function config() {
 	return defineTool({
-		name: "config",
+		name: agentTool(Sandbox.name, "config"),
 		description:
 			`Reads a Gondolin sandbox (${SANDBOX_FROM}): its settings (folders linked in, secrets' names and hosts, ` +
 			"allowed hosts, size, idle minutes) and its VM's state (stopped, downloading, building, starting, running; " +
@@ -186,7 +194,7 @@ function config() {
 /** `configure`: a sandbox's settings, each only when given; its secrets kept, re-hosted or dropped. */
 function configure() {
 	return defineTool({
-		name: "configure",
+		name: agentTool(Sandbox.name, "configure"),
 		description:
 			`Changes a Gondolin sandbox's settings (${SANDBOX_FROM}; ${MANAGE_NOTE} ${DEVICE_NOTE}), each only when ` +
 			"given; the others stay. `mounts` and `allowedHosts` replace the whole list. `secrets` lists the secrets to " +
@@ -247,7 +255,7 @@ function reset() {
 
 /** One of the sandbox's VM methods as a tool: Manage, answering `{}`. */
 function lifecycle(
-	name: string,
+	verb: string,
 	what: string,
 	act: (
 		ref: Awaited<ReturnType<typeof getThingWith<typeof Sandbox, "manage">>>,
@@ -255,7 +263,7 @@ function lifecycle(
 	) => Promise<null>,
 ) {
 	return defineTool({
-		name,
+		name: agentTool(Sandbox.name, verb),
 		description: `${what} ${SANDBOX_FROM}; ${MANAGE_NOTE}. Answers \`{}\`.`,
 		parameters: obj({ sandbox: SandboxParam }),
 		structuredOutputSchema: obj({}),
@@ -269,7 +277,7 @@ function lifecycle(
 /** `try-it`: Try it's fixed command run in the sandbox, starting it if need be. */
 function tryIt() {
 	return defineTool({
-		name: "try-it",
+		name: agentTool(Sandbox.name, "try-it"),
 		description:
 			`Runs \`${TRY_IT}\` in a Gondolin sandbox (${SANDBOX_FROM}; ${MANAGE_NOTE}), starting it if need be. ` +
 			"Answers `{ command, exitCode, output }` (output cut at 8 KiB).",

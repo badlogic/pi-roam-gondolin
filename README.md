@@ -7,9 +7,9 @@ as placeholders. A session's coding tools, terminals and Files work in it as the
 
 ## Install
 
-Needs Pi Roam 1.11 or newer (`@earendil-works/pi-roam` on npm). Into a running Pi: **Add plugin** on the Plugins
-page with this repository's address (`https://github.com/badlogic/pi-roam-gondolin`), or from a terminal on the Pi's
-machine:
+Needs Pi Roam 1.13 or newer (`@earendil-works/pi-roam` on npm). On 1.12 sandboxes work, but agents get none of the tools
+over them. Into a running Pi: **Add plugin** on the Plugins page with this repository's address
+(`https://github.com/badlogic/pi-roam-gondolin`), or from a terminal on the Pi's machine:
 
 ```sh
 pi-roam plugin install https://github.com/badlogic/pi-roam-gondolin
@@ -107,17 +107,23 @@ hosts are allowed by default).
 A sandbox is a machine, so with Work on it your coding tools and terminals run in it, as root in an Alpine Linux
 guest, `~` being `/root`. Find sandboxes with `pi__things__workspace__things({ kind: "badlogic__gondolin__sandbox" })`
 (or every machine with `"pi__environments__machine"`) and move with `pi__sessions__session__configure({ location: {
-machine, folder } })`. Only the folders the sandbox links in are This device's; the network reaches only its allowed
-hosts, over HTTP(S). A secret is an environment variable holding a placeholder: use it as the value (`curl -H
-"Authorization: Bearer $GITHUB_TOKEN" …`), and it works for its hosts.
+machine, folder } })`. That tool is one of the Session tools, which a place can leave out: without it, ask a person to
+change the session's location. Only the folders the sandbox links in are This
+device's; the network reaches only its allowed hosts, over HTTP(S). A secret is an environment variable holding a
+placeholder: use it as the value (`curl -H "Authorization: Bearer $GITHUB_TOKEN" …`), and it works for its hosts.
 
-The kind's tools (code mode, `api("badlogic__gondolin__sandbox")`), with the agents' two ticks, both at Admin (an
-elevation): agents that only work in a sandbox neither read nor change it.
+The tools over sandboxes (code mode, `api("badlogic__gondolin__sandbox")`) come from a set, **Sandbox tools**
+(`badlogic.gondolin.tools`): one at Global with every tool on. Settings → Things → Agent tools → Sandbox tools switches
+single ones off for a place and everything below it (Override here), or takes them out (Disable here). A closed place
+(Inherit things off) has none until somebody lets the set in or makes one there. Working in a sandbox never depends on it.
+
+With the tools, what agents may do with a sandbox is its two ticks for them, both at Admin (an elevation): agents that
+only work in a sandbox neither read nor change it, nor disable, move or delete it.
 
 - `config` (Inspect): its settings (folders, secrets' names and
   hosts, never their values, allowed hosts, size, idle minutes), its VM's state and last problem, and whether you may
   manage it.
-- `configure`, `make`, `start`, `stop`, `restart`, `reset`, `try-it` (Manage).
+- `configure`, `make`, `start`, `stop`, `restart`, `reset`, `try_it` (Manage).
   `configure`, `make` and `reset` also need Work on This device where you are, checked on the server as Use is for
   people: a project that hides This device keeps its agents from linking in This device's folders. `configure` takes
   each field only when given (`mounts` and `allowedHosts` replace their lists); `secrets` lists those to keep, with
@@ -127,6 +133,8 @@ elevation): agents that only work in a sandbox neither read nor change it.
 const boxes = await tools.pi__things__workspace__things({ kind: "badlogic__gondolin__sandbox" });
 const box = boxes.find((b) => b.may.includes("work"));
 if (box === undefined) return "no sandbox I may work in here";
+// Without Session tools here there is no such tool: ask a person to change the session's location to this.
+if (!("pi__sessions__session__configure" in tools)) return { machine: box.thing, folder: "/workspace/app" };
 await tools.pi__sessions__session__configure({ location: { machine: box.thing, folder: "/workspace/app" } });
 ```
 

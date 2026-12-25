@@ -6,9 +6,14 @@
   `configure`, `make`, `start`, `stop`, `restart`, `reset` and `try-it` set one up (Manage, Admin), changing
   what it links in only with Work on This device where the agents are. They keep, re-host or drop secrets, never add
   a value. The kind's version 2.
+- Sandbox tools: the agents' tools over sandboxes come from a set, as Pi Roam's own do. A place switches single tools off,
+  sets them differently or takes them out (Settings → Things → Agent tools).
 
 ### Changed
 
+- Needs Pi Roam 1.13. The tools' names stay; in a closed place (Inherit things off) agents no longer have them until
+  somebody lets Sandbox tools in there.
+- An agent disables, moves or deletes a sandbox only as Admin, as it makes one. People notice nothing.
 - Pi Roam 1.11 from npm: a development dependency (1.11.0) and the peer `^1.11.0`; pi-env 1.11.0, whose static daemon
   has `pi-env http`, which a machine's HTTP requests (the `mcp.json` servers named by URL) need. The
   `dev:pi-roam` script for a local Pi Roam release is gone.

@@ -1,5 +1,5 @@
-// The plugin on a session's worker: the sandbox kind, its agent tools (`agent-tools.ts`) and its `MachineEnvs` entry,
-// for the agents' tools in a sandbox.
+// The plugin on a session's worker: the sandbox kind, the agents' tools over sandboxes (`agent-tools.ts`), given through
+// the sandbox tools in effect, and the kind's `MachineEnvs` entry, for the agents' tools in a sandbox.
 // Each environment, program and request asks the server for the sandbox's target first (`GondolinTargets`, admitted
 // while the session's agent has Work there), then runs on the worker's own connection through the server's relay,
 // which the entry's object owns and closes at its end. The worker never touches Gondolin: the VMs are the server's.
@@ -14,16 +14,23 @@ import {
 	remoteUploadsDir,
 } from "@earendil-works/pi-roam/v1/worker";
 import { MachineEnvs } from "@earendil-works/pi-roam/v1/worker/environments";
-import { thingHarness, thingTools } from "@earendil-works/pi-roam/v1/worker/harness";
-import { AGENT_TOOLS } from "./agent-tools.ts";
+import { switchedTools, switchesTools, thingHarness } from "@earendil-works/pi-roam/v1/worker/harness";
+import { SANDBOXES, sandboxTools } from "./agent-tools.ts";
 import { SandboxConnections } from "./connections.ts";
-import { Sandbox, type SandboxId } from "./contract.ts";
+import { SANDBOX_SWITCHES, Sandbox, type SandboxId, SandboxToolsKind } from "./contract.ts";
 import { GondolinTargets } from "./own.ts";
 import { gondolinPlugin } from "./plugin.ts";
 
 export default defineFacet((host, self) => {
 	thingHarness(self, Sandbox);
-	thingTools(self, Sandbox, AGENT_TOOLS);
+	switchedTools(self, SandboxToolsKind, sandboxTools, SANDBOXES);
+	// The set's own make, config and switch, in the same namespace: no line more in every request.
+	switchesTools(self, SandboxToolsKind, {
+		namespace: SANDBOXES,
+		makes: "a sandbox",
+		names: SANDBOX_SWITCHES,
+		seed: "Sandbox tools",
+	});
 	contribute(host, gondolinPlugin.id("envs"), (part) => {
 		const connections = part.open(
 			async () =>

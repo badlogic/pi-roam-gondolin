@@ -96,6 +96,23 @@ export const messages = gondolinPlugin.messages({
 		buildFailed: "Building the sandbox image failed: the details say why; press Start to try again.",
 		secretUnreadable: "A secret's value can't be read from Pi's vault: enter it again in the sandbox's settings.",
 		startFailed: "The sandbox couldn't start: press Start to try again; the details say what went wrong.",
+		// The sandbox tools' Settings (`switchesPage`).
+		toolsTitle: "Sandbox tools",
+		toolsNote:
+			"Agents run and set up Gondolin sandboxes where they are Admin. Working in a sandbox doesn't need this.",
+		toolsHidden: "Disabled here: agents here and below can't run or set up sandboxes. They can still work in one.",
+		toolsRun: "Run a sandbox",
+		toolsSetUp: "Set one up",
+		toolStart: "Start sandboxes",
+		toolStop: "Stop sandboxes",
+		toolRestart: "Restart sandboxes",
+		toolReset: "Reset system disks",
+		toolResetLine: "What was installed in the sandbox goes.",
+		toolTryIt: "Try a sandbox",
+		toolTryItLine: "Runs a fixed command in it.",
+		toolConfig: "Read a sandbox's settings and state",
+		toolConfigure: "Change a sandbox's settings",
+		toolMake: "Make sandboxes",
 	},
 	de: {
 		kindTitle: "Gondolin-Sandbox",
@@ -200,5 +217,22 @@ export const messages = gondolinPlugin.messages({
 			"Ein Geheimnis kann nicht aus Pis Tresor gelesen werden: gib es in den Einstellungen der Sandbox erneut ein.",
 		startFailed:
 			"Die Sandbox konnte nicht starten: drücke Starten, um es erneut zu versuchen; die Details sagen, was schiefging.",
+		toolsTitle: "Sandbox-Werkzeuge",
+		toolsNote:
+			"Agenten starten und richten Gondolin-Sandboxes ein, wo sie Admin sind. Zum Arbeiten in einer Sandbox braucht es das nicht.",
+		toolsHidden:
+			"Hier deaktiviert: Agenten hier und darunter können keine Sandboxes starten oder einrichten. Arbeiten können sie weiter in einer.",
+		toolsRun: "Eine Sandbox betreiben",
+		toolsSetUp: "Eine einrichten",
+		toolStart: "Sandboxes starten",
+		toolStop: "Sandboxes stoppen",
+		toolRestart: "Sandboxes neu starten",
+		toolReset: "Systemfestplatten zurücksetzen",
+		toolResetLine: "Was in der Sandbox installiert wurde, geht verloren.",
+		toolTryIt: "Eine Sandbox ausprobieren",
+		toolTryItLine: "Führt einen festen Befehl in ihr aus.",
+		toolConfig: "Einstellungen und Zustand einer Sandbox lesen",
+		toolConfigure: "Einstellungen einer Sandbox ändern",
+		toolMake: "Sandboxes erstellen",
 	},
 });
