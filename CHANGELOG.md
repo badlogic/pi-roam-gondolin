@@ -1,4 +1,4 @@
-## [Unreleased]
+## [0.2.0]
 
 ### Added
 
@@ -11,14 +11,15 @@
 
 ### Fixed
 
-- On Pi Roam 1.11 and 1.12 agents got none of the tools over sandboxes.
+- Agents get the tools over sandboxes on Pi Roam 1.11 and 1.12 too. Those who installed this repository since the tools came
+  from a set had none of them.
 
 ### Changed
 
 - The tools over sandboxes keep their names; in a closed place (Inherit things off) agents no longer have them until
   somebody lets Sandbox tools in there.
 - An agent disables, moves or deletes a sandbox only as Admin, as it makes one. People notice nothing.
-- Pi Roam 1.11 from npm: a development dependency (1.11.0) and the peer `^1.11.0`; pi-env 1.11.0, whose static daemon
+- Needs Pi Roam 1.11 or newer. Its guest runs pi-env 1.11.0, whose static daemon
   has `pi-env http`, which a machine's HTTP requests (the `mcp.json` servers named by URL) need. The
   `dev:pi-roam` script for a local Pi Roam release is gone.
 

@@ -1,6 +1,6 @@
 {
 	"name": "badlogic-gondolin",
-	"version": "0.1.0",
+	"version": "0.2.0",
 	"description": "Gondolin sandboxes as machines: sessions' agents work inside a local Linux micro-VM, with the folders and network hosts you allow.",
 	"keywords": [
 		"pi-roam-plugin"
