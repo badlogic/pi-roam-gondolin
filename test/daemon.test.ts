@@ -20,7 +20,7 @@ it("passes over Pi Roam's daemon when it is linked dynamically, and says what is
 	const own = findDaemon({ pi: () => process.execPath, pluginFolder: PLUGIN }, ARCH);
 	assert.notEqual(own, process.execPath);
 	assert.throws(
-		() => findDaemon({ pi: () => process.execPath, pluginFolder: "/" }, "x64"),
+		() => findDaemon({ pi: () => process.execPath, pluginFolder: "/" }, ARCH),
 		new RegExp(`no statically linked pi-env daemon for linux-${ARCH} \\(Pi Roam's, .* is linked dynamically\\)`),
 	);
 });
