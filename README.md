@@ -7,9 +7,8 @@ as placeholders. A session's coding tools, terminals and Files work in it as the
 
 ## Install
 
-Needs Pi Roam 1.13 or newer (`@earendil-works/pi-roam` on npm). On 1.12 sandboxes work, but agents get none of the tools
-over them. Into a running Pi: **Add plugin** on the Plugins page with this repository's address
-(`https://github.com/badlogic/pi-roam-gondolin`), or from a terminal on the Pi's machine:
+Needs Pi Roam 1.11 or newer (`@earendil-works/pi-roam` on npm). Into a running Pi: **Add plugin** on the Plugins page
+with this repository's address (`https://github.com/badlogic/pi-roam-gondolin`), or from a terminal on the Pi's machine:
 
 ```sh
 pi-roam plugin install https://github.com/badlogic/pi-roam-gondolin

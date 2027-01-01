@@ -11,12 +11,14 @@ import {
 	agentTool,
 	arr,
 	bool,
+	type Ctx,
 	described,
 	int,
 	invalid,
 	nul,
 	obj,
 	opt,
+	type PiRoamPrincipal,
 	str,
 	union,
 	Workspace,
@@ -30,7 +32,6 @@ import {
 	getThingWith,
 	MAKER_NOTE,
 	makeAsAgents,
-	type SessionObjects,
 	WORKSPACE_FROM,
 } from "@earendil-works/pi-roam/v1/worker/harness";
 import {
@@ -138,12 +139,12 @@ export const SANDBOXES = {
 };
 
 /** The agents' tools over sandboxes. */
-export function sandboxTools({ here }: SessionObjects): readonly CodeModeTool[] {
-	return [start(), stop(), restart(), reset(), tryIt(), config(), configure(), make(here)];
+export function sandboxTools(): readonly CodeModeTool[] {
+	return [start(), stop(), restart(), reset(), tryIt(), config(), configure(), make()];
 }
 
 /** `make`: a sandbox at a place, with the settings given and the defaults for the rest, without secrets. */
-function make(here: SessionObjects["here"]) {
+function make() {
 	return defineTool({
 		name: agentTool(Sandbox.name, "make"),
 		description:
@@ -156,13 +157,19 @@ function make(here: SessionObjects["here"]) {
 		execute: async ({ workspace, name, ...given }, _api, context) => {
 			const settings: SettingsChange = { ...DEFAULT_SETTINGS, ...given, secrets: [] };
 			return answered({
-				sandbox: await chord(
-					(ctx) => makeAsAgents(here, workspace, Sandbox, { name, input: { settings } }, ctx),
-					context,
-				),
+				sandbox: await chord(async (ctx) => {
+					const here = await ctx.get(Workspace, { workspace: sessionOfCall(ctx) });
+					return makeAsAgents(here, workspace, Sandbox, { name, input: { settings } }, ctx);
+				}, context),
 			});
 		},
 	});
+}
+
+/** The session a tool's call comes from, its worker's. (Up to Pi Roam 1.12 a set's tools are given no session.) */
+function sessionOfCall({ principal }: Ctx<PiRoamPrincipal>): WorkspaceId {
+	if (principal?.kind !== "worker") throw new Error("gondolin: only a session's agents make a sandbox with this tool");
+	return principal.session as string as WorkspaceId;
 }
 
 /** `config`: a sandbox's settings and its VM's state. */

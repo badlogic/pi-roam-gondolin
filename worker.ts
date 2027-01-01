@@ -21,16 +21,24 @@ import { SANDBOX_SWITCHES, Sandbox, type SandboxId, SandboxToolsKind } from "./c
 import { GondolinTargets } from "./own.ts";
 import { gondolinPlugin } from "./plugin.ts";
 
+/**
+ * The set's own make, config and switch. Pi Roam up to 1.12 lists them in the set's own namespace, by `description`;
+ * later ones in `namespace`, the sandbox tools' (no line more in every request), and take `makes` too. Each reads its
+ * own fields; the later one's types refuse them together, hence the cast.
+ */
+const SANDBOX_SET = {
+	description: "Sandbox tools: which of the tools over sandboxes the agents at and below their place get.",
+	namespace: SANDBOXES,
+	makes: "a sandbox",
+	names: SANDBOX_SWITCHES,
+	seed: "Sandbox tools",
+} as unknown as Parameters<typeof switchesTools>[2];
+
 export default defineFacet((host, self) => {
 	thingHarness(self, Sandbox);
-	switchedTools(self, SandboxToolsKind, sandboxTools, SANDBOXES);
-	// The set's own make, config and switch, in the same namespace: no line more in every request.
-	switchesTools(self, SandboxToolsKind, {
-		namespace: SANDBOXES,
-		makes: "a sandbox",
-		names: SANDBOX_SWITCHES,
-		seed: "Sandbox tools",
-	});
+	// The tools as a list: Pi Roam up to 1.12 takes no function making them of the session's objects.
+	switchedTools(self, SandboxToolsKind, sandboxTools(), SANDBOXES);
+	switchesTools(self, SandboxToolsKind, SANDBOX_SET);
 	contribute(host, gondolinPlugin.id("envs"), (part) => {
 		const connections = part.open(
 			async () =>

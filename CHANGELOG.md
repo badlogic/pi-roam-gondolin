@@ -9,9 +9,13 @@
 - Sandbox tools: the agents' tools over sandboxes come from a set, as Pi Roam's own do. A place switches single tools off,
   sets them differently or takes them out (Settings → Things → Agent tools).
 
+### Fixed
+
+- On Pi Roam 1.11 and 1.12 agents got none of the tools over sandboxes.
+
 ### Changed
 
-- Needs Pi Roam 1.13. The tools' names stay; in a closed place (Inherit things off) agents no longer have them until
+- The tools over sandboxes keep their names; in a closed place (Inherit things off) agents no longer have them until
   somebody lets Sandbox tools in there.
 - An agent disables, moves or deletes a sandbox only as Admin, as it makes one. People notice nothing.
 - Pi Roam 1.11 from npm: a development dependency (1.11.0) and the peer `^1.11.0`; pi-env 1.11.0, whose static daemon
